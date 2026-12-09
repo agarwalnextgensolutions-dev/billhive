@@ -20,6 +20,7 @@ import {
   HelpCircle
 } from 'lucide-react';
 import { AddCustomer } from './AddCustomer';
+import { DueDatePicker } from './DueDatePicker';
 import { generateInvoicePdfBase64 } from '../utils/pdfHelper';
 
 interface NewInvoiceProps {
@@ -48,6 +49,8 @@ export function NewInvoice({
   // Form Basic details
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [date, setDate] = useState('');
+  const [dueDate, setDueDate] = useState('');
+  const [dueTerm, setDueTerm] = useState('');
   const [ewayBillNo, setEwayBillNo] = useState('');
   const [deliveryNote, setDeliveryNote] = useState('');
   const [paymentTerms, setPaymentTerms] = useState('');
@@ -74,7 +77,7 @@ export function NewInvoice({
   const [productSearchText, setProductSearchText] = useState('');
   const [showProductDropdown, setShowProductDropdown] = useState(false);
   const [amount, setAmount] = useState<number>(0);
-  const [status, setStatus] = useState<'Paid' | 'Pending' | 'Cancelled'>('Paid');
+  const [status, setStatus] = useState<'Paid' | 'Pending' | 'Cancelled'>('Pending');
   const [paymentMode, setPaymentMode] = useState<string>('');
 
   // Customer modal
@@ -86,6 +89,8 @@ export function NewInvoice({
     if (editingInvoice) {
       setInvoiceNumber(editingInvoice.invoiceNumber);
       setDate(editingInvoice.date);
+      setDueDate(editingInvoice.dueDate || '');
+      setDueTerm(editingInvoice.dueTerm || (editingInvoice.dueDate ? 'custom' : ''));
       setEwayBillNo(editingInvoice.ewayBillNo || '');
       setDeliveryNote(editingInvoice.deliveryNote || '');
       setPaymentTerms(editingInvoice.termsOfDelivery || ''); // payment terms mapped
@@ -97,7 +102,7 @@ export function NewInvoice({
       setDispatchThrough(editingInvoice.dispatchThrough || '');
       setDestination(editingInvoice.destination || '');
       setTermsOfDelivery(editingInvoice.termsOfDelivery || '');
-      setStatus(editingInvoice.status);
+      setStatus(editingInvoice.status === 'Deleted' ? 'Pending' : editingInvoice.status);
       setPaymentMode(editingInvoice.paymentMode || '');
 
       const found = customers.find((c) => c.companyName === editingInvoice.customerName);
@@ -135,9 +140,12 @@ export function NewInvoice({
       setInvoiceNumber(nextNum);
       const todayStr = new Date().toISOString().split('T')[0];
       setDate(todayStr);
+      setDueDate('');
+      setDueTerm('');
       setReferenceDate(todayStr);
       setRefSameAsInv(true);
       setDispatchSameAsInv(false);
+      setStatus('Pending');
       setInvoiceItems([]);
     }
   }, [editingInvoice, customers, invoices]);
@@ -335,6 +343,8 @@ export function NewInvoice({
       customerId: selectedCustomerId,
       amount: amount,
       date: date || new Date().toISOString().split('T')[0],
+      dueDate: dueDate || undefined,
+      dueTerm: dueTerm || undefined,
       state: shipToAddress?.state || selectedCustomer?.state || 'Maharashtra',
       status: status,
       paymentMode: paymentMode.trim() || undefined,
@@ -480,6 +490,21 @@ export function NewInvoice({
                 </div>
               </div>
 
+              {/* Payment Due Date & Standard Durations */}
+              <div className="p-4 bg-slate-50/70 rounded-xl border border-slate-200/80">
+                <DueDatePicker
+                  baseDate={date}
+                  dueDate={dueDate}
+                  dueTerm={dueTerm}
+                  onChange={(nextDate, nextTerm) => {
+                    setDueDate(nextDate);
+                    setDueTerm(nextTerm);
+                  }}
+                  label="Due Date"
+                  accent="blue"
+                />
+              </div>
+
               {/* Reference details panel */}
               <div className="p-4 bg-slate-50 rounded-xl border border-slate-100 space-y-4">
                 <div className="flex items-center justify-between">
@@ -577,20 +602,38 @@ export function NewInvoice({
                 </div>
               </div>
 
-              {/* Mode / Terms of Payment */}
-              <div>
-                <label htmlFor="payment-terms" className="block text-xs font-bold text-slate-600 uppercase tracking-wider">
-                  Mode / Terms of Payment <span className="text-slate-400 font-normal">(Optional)</span>
-                </label>
-                <input
-                  id="payment-terms"
-                  type="text"
-                  placeholder="e.g. Net 30, COD"
-                  value={paymentTerms}
-                  onChange={(e) => setPaymentTerms(e.target.value)}
-                  onKeyDown={handleKeyDownEnter}
-                  className="mt-2 block w-full px-4 py-3 border border-[#e2e8f0] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#3b82f6]/20 focus:border-[#3b82f6] text-sm text-slate-900"
-                />
+              {/* Mode / Terms of Payment & Status */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="payment-terms" className="block text-xs font-bold text-slate-600 uppercase tracking-wider">
+                    Mode / Terms of Payment <span className="text-slate-400 font-normal">(Optional)</span>
+                  </label>
+                  <input
+                    id="payment-terms"
+                    type="text"
+                    placeholder="e.g. Net 30, COD"
+                    value={paymentTerms}
+                    onChange={(e) => setPaymentTerms(e.target.value)}
+                    onKeyDown={handleKeyDownEnter}
+                    className="mt-2 block w-full px-4 py-3 border border-[#e2e8f0] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#3b82f6]/20 focus:border-[#3b82f6] text-sm text-slate-900"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="invoice-status" className="block text-xs font-bold text-slate-600 uppercase tracking-wider">
+                    Invoice Status
+                  </label>
+                  <select
+                    id="invoice-status"
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value as 'Paid' | 'Pending' | 'Cancelled')}
+                    className="mt-2 block w-full px-4 py-3 border border-[#e2e8f0] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#3b82f6]/20 focus:border-[#3b82f6] text-sm font-semibold text-slate-900 bg-white"
+                  >
+                    <option value="Pending">Pending (Tracked in Ledger)</option>
+                    <option value="Paid">Paid</option>
+                    <option value="Cancelled">Cancelled (Excluded from Ledger)</option>
+                  </select>
+                </div>
               </div>
 
               {/* Dispatch Section Panel */}

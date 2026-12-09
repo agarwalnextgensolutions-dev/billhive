@@ -4,6 +4,12 @@ import { supabase } from './supabaseClient';
 export const SINGLE_ENTITY_PHONE = '9999999999';
 
 export const createDefaultAccesses = (allowAll: boolean = false): UserAccesses => ({
+  ledger: {
+    view: allowAll,
+    update: allowAll,
+    delete: allowAll,
+    export: allowAll,
+  },
   invoicing: {
     view: allowAll,
     update: allowAll,
@@ -44,6 +50,22 @@ export const createDefaultAccesses = (allowAll: boolean = false): UserAccesses =
     delete: allowAll,
     export: allowAll,
   },
+  purchaseBilling: {
+    view: allowAll,
+    update: allowAll,
+    delete: allowAll,
+    export: allowAll,
+  },
+  vendors: {
+    view: allowAll,
+    update: allowAll,
+    delete: allowAll,
+    export: allowAll,
+    viewContact: allowAll,
+    updateContact: allowAll,
+    viewBank: allowAll,
+    updateBank: allowAll,
+  },
 });
 
 export const DEFAULT_ADMIN_USER: AppUser = {
@@ -60,6 +82,31 @@ export const DEFAULT_ADMIN_USER: AppUser = {
 
 const USERS_CACHE_KEY = 'billhive_users_store';
 const CURRENT_USER_SESSION_KEY = 'billhive_user_session';
+
+export function getCachedUsers(): AppUser[] | null {
+  const cached = localStorage.getItem(USERS_CACHE_KEY);
+  if (!cached) return null;
+  try {
+    const parsed = JSON.parse(cached);
+    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function hydrateUsersFromRow(row: any): AppUser[] {
+  if (row && Array.isArray(row.spoc_details) && row.spoc_details.length > 0) {
+    const users: AppUser[] = [...row.spoc_details];
+    const hasAdmin = users.some(u => u.userId.toLowerCase() === DEFAULT_ADMIN_USER.userId.toLowerCase());
+    if (!hasAdmin) {
+      users.unshift(DEFAULT_ADMIN_USER);
+    }
+    localStorage.setItem(USERS_CACHE_KEY, JSON.stringify(users));
+    return users;
+  }
+  return getCachedUsers() || [DEFAULT_ADMIN_USER];
+}
 
 /**
  * Loads all users from Supabase __SYSTEM_USERS__ row, falling back to localStorage cache and DEFAULT_ADMIN_USER.
@@ -255,4 +302,28 @@ export function canUserUpdateCustomerBank(user: AppUser | null): boolean {
   if (!user) return false;
   if (isUserAdmin(user)) return true;
   return !!user.accesses?.customers?.updateBank;
+}
+
+export function canUserViewVendorContact(user: AppUser | null): boolean {
+  if (!user) return false;
+  if (isUserAdmin(user)) return true;
+  return !!user.accesses?.vendors?.viewContact;
+}
+
+export function canUserUpdateVendorContact(user: AppUser | null): boolean {
+  if (!user) return false;
+  if (isUserAdmin(user)) return true;
+  return !!user.accesses?.vendors?.updateContact;
+}
+
+export function canUserViewVendorBank(user: AppUser | null): boolean {
+  if (!user) return false;
+  if (isUserAdmin(user)) return true;
+  return !!user.accesses?.vendors?.viewBank;
+}
+
+export function canUserUpdateVendorBank(user: AppUser | null): boolean {
+  if (!user) return false;
+  if (isUserAdmin(user)) return true;
+  return !!user.accesses?.vendors?.updateBank;
 }

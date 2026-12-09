@@ -3,8 +3,11 @@ import {
   AppUser,
   UserAccesses,
   Customer,
+  CustomerPayment,
   Invoice,
   Product,
+  Vendor,
+  PurchaseBill,
 } from '../types';
 import {
   createDefaultAccesses,
@@ -33,6 +36,9 @@ import {
   AlertTriangle,
   AlertCircle,
   Check,
+  Receipt,
+  Store,
+  BookOpen,
 } from 'lucide-react';
 
 interface AdminPanelProps {
@@ -44,12 +50,21 @@ interface AdminPanelProps {
   deletedInvoices: Invoice[];
   deletedCustomers: Customer[];
   deletedProducts: Product[];
+  deletedVendors?: Vendor[];
+  deletedPurchaseBills?: PurchaseBill[];
+  deletedPayments?: CustomerPayment[];
   onRestoreInvoice: (id: string) => Promise<void>;
   onPermanentDeleteInvoice: (id: string) => Promise<void>;
   onRestoreCustomer: (id: string) => Promise<void>;
   onPermanentDeleteCustomer: (id: string) => Promise<void>;
   onRestoreProduct: (id: string) => Promise<void>;
   onPermanentDeleteProduct: (id: string) => Promise<void>;
+  onRestoreVendor?: (id: string) => Promise<void>;
+  onPermanentDeleteVendor?: (id: string) => Promise<void>;
+  onRestorePurchaseBill?: (id: string) => Promise<void>;
+  onPermanentDeletePurchaseBill?: (id: string) => Promise<void>;
+  onRestorePayment?: (id: string) => Promise<void>;
+  onPermanentDeletePayment?: (id: string) => Promise<void>;
 }
 
 export function AdminPanel({
@@ -60,15 +75,24 @@ export function AdminPanel({
   deletedInvoices,
   deletedCustomers,
   deletedProducts,
+  deletedVendors = [],
+  deletedPurchaseBills = [],
+  deletedPayments = [],
   onRestoreInvoice,
   onPermanentDeleteInvoice,
   onRestoreCustomer,
   onPermanentDeleteCustomer,
   onRestoreProduct,
   onPermanentDeleteProduct,
+  onRestoreVendor,
+  onPermanentDeleteVendor,
+  onRestorePurchaseBill,
+  onPermanentDeletePurchaseBill,
+  onRestorePayment,
+  onPermanentDeletePayment,
 }: AdminPanelProps) {
   const [activeTab, setActiveTab] = useState<'users' | 'recycle-bin'>('users');
-  const [recycleCategory, setRecycleCategory] = useState<'invoices' | 'customers' | 'products'>('invoices');
+  const [recycleCategory, setRecycleCategory] = useState<'invoices' | 'purchaseBills' | 'payments' | 'customers' | 'products' | 'vendors'>('invoices');
 
   // User form modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -87,7 +111,13 @@ export function AdminPanel({
   const [role, setRole] = useState<'admin' | 'user'>('user');
   const [accesses, setAccesses] = useState<UserAccesses>(createDefaultAccesses(false));
 
-  const totalDeletedCount = deletedInvoices.length + deletedCustomers.length + deletedProducts.length;
+  const totalDeletedCount =
+    deletedInvoices.length +
+    deletedPurchaseBills.length +
+    deletedPayments.length +
+    deletedCustomers.length +
+    deletedProducts.length +
+    (deletedVendors?.length || 0);
 
   const handleOpenAddModal = () => {
     setEditingUser(null);
@@ -112,7 +142,8 @@ export function AdminPanel({
     setUserId(u.userId);
     setPassword(u.password || '');
     setRole(u.role || 'user');
-    setAccesses(u.accesses || createDefaultAccesses(u.role === 'admin'));
+    const baseAccesses = createDefaultAccesses(u.role === 'admin');
+    setAccesses(u.accesses ? { ...baseAccesses, ...u.accesses } : baseAccesses);
     setFormError('');
     setFormSuccess('');
     setShowPassword(false);
@@ -214,12 +245,7 @@ export function AdminPanel({
             <ShieldCheck className="w-6 h-6 sm:w-8 sm:h-8" />
           </div>
           <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">Admin Command Center</h1>
-              <span className="px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                Single Entity Mode
-              </span>
-            </div>
+            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">Admin Command Center</h1>
             <p className="text-[11px] sm:text-xs text-slate-300 mt-1">
               User Management, Access Controls & Soft-Deleted Recovery
             </p>
@@ -324,6 +350,9 @@ export function AdminPanel({
                       </span>
                     ) : (
                       <div className="flex flex-wrap gap-1">
+                        {u.accesses?.ledger?.view && (
+                          <span className="px-1.5 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded text-[9px] font-medium">Ledger</span>
+                        )}
                         {u.accesses?.invoicing?.view && (
                           <span className="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded text-[9px] font-medium">Invoicing</span>
                         )}
@@ -332,6 +361,12 @@ export function AdminPanel({
                         )}
                         {u.accesses?.product?.view && (
                           <span className="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded text-[9px] font-medium">Product</span>
+                        )}
+                        {u.accesses?.purchaseBilling?.view && (
+                          <span className="px-1.5 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[9px] font-medium">Billing</span>
+                        )}
+                        {u.accesses?.vendors?.view && (
+                          <span className="px-1.5 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[9px] font-medium">Vendors</span>
                         )}
                         {u.accesses?.ewayBill?.view && (
                           <span className="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded text-[9px] font-medium">E-Way</span>
@@ -427,6 +462,9 @@ export function AdminPanel({
                             </span>
                           ) : (
                             <div className="flex flex-wrap gap-1">
+                              {u.accesses?.ledger?.view && (
+                                <span className="px-1.5 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded text-[10px] font-medium">Ledger</span>
+                              )}
                               {u.accesses?.invoicing?.view && (
                                 <span className="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded text-[10px] font-medium">Invoicing</span>
                               )}
@@ -442,6 +480,19 @@ export function AdminPanel({
                               )}
                               {u.accesses?.product?.view && (
                                 <span className="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded text-[10px] font-medium">Product</span>
+                              )}
+                              {u.accesses?.purchaseBilling?.view && (
+                                <span className="px-1.5 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[10px] font-medium">Purchase Billing</span>
+                              )}
+                              {u.accesses?.vendors?.view && (
+                                <span className="px-1.5 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[10px] font-medium">
+                                  Vendors
+                                  {(u.accesses.vendors.viewContact || u.accesses.vendors.viewBank) && (
+                                    <span className="text-[9px] text-emerald-600 ml-1">
+                                      ({[u.accesses.vendors.viewContact && 'Contact', u.accesses.vendors.viewBank && 'Bank'].filter(Boolean).join('+')})
+                                    </span>
+                                  )}
+                                </span>
                               )}
                               {u.accesses?.ewayBill?.view && (
                                 <span className="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded text-[10px] font-medium">E-Way Bill</span>
@@ -515,6 +566,26 @@ export function AdminPanel({
               Deleted Invoices ({deletedInvoices.length})
             </button>
             <button
+              onClick={() => setRecycleCategory('purchaseBills')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+                recycleCategory === 'purchaseBills'
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              Deleted Bills ({deletedPurchaseBills.length})
+            </button>
+            <button
+              onClick={() => setRecycleCategory('payments')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+                recycleCategory === 'payments'
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              Deleted Payments ({deletedPayments.length})
+            </button>
+            <button
               onClick={() => setRecycleCategory('customers')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
                 recycleCategory === 'customers'
@@ -533,6 +604,16 @@ export function AdminPanel({
               }`}
             >
               Deleted Products ({deletedProducts.length})
+            </button>
+            <button
+              onClick={() => setRecycleCategory('vendors')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+                recycleCategory === 'vendors'
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              Deleted Vendors ({deletedVendors.length})
             </button>
           </div>
 
@@ -638,6 +719,158 @@ export function AdminPanel({
                     </table>
                   </div>
                 </>
+              )}
+            </div>
+          )}
+
+          {recycleCategory === 'purchaseBills' && (
+            <div>
+              {deletedPurchaseBills.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-400 text-xs shadow-xs">
+                  No deleted purchase bills in recycle bin.
+                </div>
+              ) : (
+                <>
+                  {/* Mobile Cards View */}
+                  <div className="block md:hidden space-y-3">
+                    {deletedPurchaseBills.map((bill) => (
+                      <div key={bill.id} className="bg-white p-4 rounded-xl border border-rose-100 shadow-xs space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <span className="font-mono text-xs font-bold text-slate-900 block">
+                              Bill #{bill.invoice_number || 'N/A'}
+                            </span>
+                            <span className="text-xs font-medium text-slate-700">{bill.seller_name}</span>
+                          </div>
+                          <span className="font-mono font-bold text-xs text-rose-700">
+                            ₹{(bill.total_amount ?? 0).toFixed(2)}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-400 bg-slate-50 p-2 rounded-lg">
+                          Deleted on: {bill._deleted?.deletedAt ? new Date(bill._deleted.deletedAt).toLocaleString() : 'N/A'}
+                          {bill._deleted?.deletedBy ? ` by ${bill._deleted.deletedBy}` : ''}
+                        </div>
+                        <div className="flex gap-2 pt-1">
+                          <button
+                            onClick={() => onRestorePurchaseBill?.(bill.id)}
+                            className="flex-1 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-semibold hover:bg-emerald-100 flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" /> Restore
+                          </button>
+                          <button
+                            onClick={() => {
+                              if (confirm(`Permanently delete purchase bill ${bill.invoice_number || bill.id}? This CANNOT be undone.`)) {
+                                onPermanentDeletePurchaseBill?.(bill.id);
+                              }
+                            }}
+                            className="flex-1 py-1.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold hover:bg-rose-100 flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" /> Erase
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop Table View */}
+                  <div className="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-extrabold uppercase text-slate-500">
+                          <th className="py-3 px-4">Bill No</th>
+                          <th className="py-3 px-4">Vendor Name</th>
+                          <th className="py-3 px-4">Total Amount</th>
+                          <th className="py-3 px-4">Deleted Metadata</th>
+                          <th className="py-3 px-4 text-right">Admin Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {deletedPurchaseBills.map((bill) => (
+                          <tr key={bill.id} className="hover:bg-slate-50/60">
+                            <td className="py-3 px-4 font-mono font-bold text-slate-900">{bill.invoice_number || 'N/A'}</td>
+                            <td className="py-3 px-4 text-slate-700 font-medium">{bill.seller_name}</td>
+                            <td className="py-3 px-4 font-mono font-bold text-slate-900">₹{(bill.total_amount ?? 0).toFixed(2)}</td>
+                            <td className="py-3 px-4 text-slate-500 text-[11px]">
+                              {bill._deleted?.deletedAt
+                                ? `${new Date(bill._deleted.deletedAt).toLocaleString()} (by ${bill._deleted.deletedBy})`
+                                : 'Soft-deleted'}
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              <div className="flex items-center justify-end gap-2">
+                                <button
+                                  onClick={() => onRestorePurchaseBill?.(bill.id)}
+                                  className="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-semibold hover:bg-emerald-100 flex items-center gap-1 cursor-pointer"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" /> Restore
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    if (confirm(`Permanently delete purchase bill ${bill.invoice_number || bill.id}? This CANNOT be undone.`)) {
+                                      onPermanentDeletePurchaseBill?.(bill.id);
+                                    }
+                                  }}
+                                  className="px-2.5 py-1 bg-rose-50 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold hover:bg-rose-100 flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" /> Delete Permanently
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {recycleCategory === 'payments' && (
+            <div>
+              {deletedPayments.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-400 text-xs shadow-xs">
+                  No deleted customer payments in recycle bin.
+                </div>
+              ) : (
+                <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 shadow-xs">
+                  {deletedPayments.map((pay) => (
+                    <div key={pay.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                      <div>
+                        <div className="font-bold text-slate-900">{pay.customerName}</div>
+                        <div className="font-mono text-slate-600">
+                          ₹ {Number(pay.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })} • Date: {pay.paymentDate}
+                        </div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          {pay._deleted?.deletedAt
+                            ? `Deleted ${new Date(pay._deleted.deletedAt).toLocaleString()} (by ${pay._deleted.deletedBy})`
+                            : 'Soft-deleted'}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {onRestorePayment && (
+                          <button
+                            onClick={() => onRestorePayment(pay.id)}
+                            className="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-semibold hover:bg-emerald-100 flex items-center gap-1 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" /> Restore
+                          </button>
+                        )}
+                        {onPermanentDeletePayment && (
+                          <button
+                            onClick={() => {
+                              if (confirm(`Permanently delete payment from ${pay.customerName}? This CANNOT be undone.`)) {
+                                onPermanentDeletePayment(pay.id);
+                              }
+                            }}
+                            className="px-2.5 py-1 bg-rose-50 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold hover:bg-rose-100 flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" /> Delete Permanently
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
           )}
@@ -847,6 +1080,122 @@ export function AdminPanel({
               )}
             </div>
           )}
+
+          {recycleCategory === 'vendors' && (
+            <div>
+              {deletedVendors.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-400 text-xs shadow-xs">
+                  No deleted vendors in recycle bin.
+                </div>
+              ) : (
+                <>
+                  {/* Mobile Cards View */}
+                  <div className="block md:hidden space-y-3">
+                    {deletedVendors.map((vend) => (
+                      <div key={vend.id} className="bg-white p-4 rounded-xl border border-rose-100 shadow-xs space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="font-bold text-slate-900 text-sm">{vend.companyName}</div>
+                            {vend.description && (
+                              <p className="text-xs text-slate-500 italic mt-0.5 line-clamp-2">{vend.description}</p>
+                            )}
+                            <div className="font-mono text-xs text-slate-500 mt-1">GSTIN: {vend.gstin || 'N/A'}</div>
+                          </div>
+                          <span className="px-2 py-0.5 bg-slate-100 text-slate-600 rounded text-xs font-semibold">
+                            {vend.state || 'India'}
+                          </span>
+                        </div>
+
+                        <div className="text-[11px] text-slate-500 bg-slate-50 p-2 rounded-lg border border-slate-100">
+                          {vend.bankDetails?._deleted?.deletedAt
+                            ? `Deleted: ${new Date(vend.bankDetails._deleted.deletedAt).toLocaleString()} (by ${vend.bankDetails._deleted.deletedBy})`
+                            : 'Status: Soft-deleted'}
+                        </div>
+
+                        <div className="flex items-center gap-2 pt-1 border-t border-slate-100">
+                          {onRestoreVendor && (
+                            <button
+                              onClick={() => onRestoreVendor(vend.id)}
+                              className="flex-1 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-bold hover:bg-emerald-100 flex items-center justify-center gap-1 cursor-pointer"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" /> Restore
+                            </button>
+                          )}
+                          {onPermanentDeleteVendor && (
+                            <button
+                              onClick={() => {
+                                if (confirm(`Permanently delete vendor ${vend.companyName}? This CANNOT be undone.`)) {
+                                  onPermanentDeleteVendor(vend.id);
+                                }
+                              }}
+                              className="flex-1 py-2 bg-rose-50 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold hover:bg-rose-100 flex items-center justify-center gap-1 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" /> Purge
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop Table View */}
+                  <div className="hidden md:block bg-white rounded-2xl border border-slate-200 overflow-x-auto shadow-xs">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider font-bold">
+                          <th className="py-3 px-4">Vendor Company</th>
+                          <th className="py-3 px-4">Description</th>
+                          <th className="py-3 px-4">GSTIN</th>
+                          <th className="py-3 px-4">State</th>
+                          <th className="py-3 px-4">Deleted Info</th>
+                          <th className="py-3 px-4 text-right">Admin Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {deletedVendors.map(vend => (
+                          <tr key={vend.id} className="hover:bg-slate-50/60">
+                            <td className="py-3 px-4 font-bold text-slate-900">{vend.companyName}</td>
+                            <td className="py-3 px-4 text-slate-500 text-xs max-w-xs truncate">{vend.description || '—'}</td>
+                            <td className="py-3 px-4 font-mono text-slate-600">{vend.gstin || 'N/A'}</td>
+                            <td className="py-3 px-4 text-slate-600">{vend.state || 'N/A'}</td>
+                            <td className="py-3 px-4 text-slate-500 text-[11px]">
+                              {vend.bankDetails?._deleted?.deletedAt
+                                ? `${new Date(vend.bankDetails._deleted.deletedAt).toLocaleString()} (by ${vend.bankDetails._deleted.deletedBy})`
+                                : 'Soft-deleted'}
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              <div className="flex items-center justify-end gap-2">
+                                {onRestoreVendor && (
+                                  <button
+                                    onClick={() => onRestoreVendor(vend.id)}
+                                    className="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-semibold hover:bg-emerald-100 flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <RotateCcw className="w-3.5 h-3.5" /> Restore
+                                  </button>
+                                )}
+                                {onPermanentDeleteVendor && (
+                                  <button
+                                    onClick={() => {
+                                      if (confirm(`Permanently delete vendor ${vend.companyName}? This CANNOT be undone.`)) {
+                                        onPermanentDeleteVendor(vend.id);
+                                      }
+                                    }}
+                                    className="px-2.5 py-1 bg-rose-50 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold hover:bg-rose-100 flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" /> Delete Permanently
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -1030,6 +1379,52 @@ export function AdminPanel({
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {/* LEDGER (SELL PAYMENT TRACKING) */}
+                    <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+                      <div className="flex items-center gap-2 font-bold text-slate-900 text-xs">
+                        <BookOpen className="w-4 h-4 text-blue-600" />
+                        <span>Ledger (Payment Tracking)</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={accesses.ledger?.view}
+                            onChange={(e) => togglePermission('ledger', 'view', e.target.checked)}
+                            className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                          />
+                          <span>View</span>
+                        </label>
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={accesses.ledger?.update}
+                            onChange={(e) => togglePermission('ledger', 'update', e.target.checked)}
+                            className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                          />
+                          <span>Record / Edit</span>
+                        </label>
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={accesses.ledger?.delete}
+                            onChange={(e) => togglePermission('ledger', 'delete', e.target.checked)}
+                            className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                          />
+                          <span>Delete</span>
+                        </label>
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={accesses.ledger?.export}
+                            onChange={(e) => togglePermission('ledger', 'export', e.target.checked)}
+                            className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                          />
+                          <span>Export CSV</span>
+                        </label>
+                      </div>
+                    </div>
+
                     {/* INVOICING */}
                     <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
                       <div className="flex items-center gap-2 font-bold text-slate-900 text-xs">
@@ -1223,6 +1618,161 @@ export function AdminPanel({
                                 checked={accesses.customers.updateBank}
                                 onChange={(e) => togglePermission('customers', 'updateBank', e.target.checked)}
                                 className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                              />
+                              <span>Update Bank Details</span>
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* PURCHASE BILLING */}
+                    <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+                      <div className="flex items-center gap-2 font-bold text-slate-900 text-xs">
+                        <Receipt className="w-4 h-4 text-emerald-600" />
+                        <span>Purchase Billing</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={accesses.purchaseBilling?.view}
+                            onChange={(e) => togglePermission('purchaseBilling', 'view', e.target.checked)}
+                            className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                          />
+                          <span>View</span>
+                        </label>
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={accesses.purchaseBilling?.update}
+                            onChange={(e) => togglePermission('purchaseBilling', 'update', e.target.checked)}
+                            className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                          />
+                          <span>Create / Edit</span>
+                        </label>
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={accesses.purchaseBilling?.delete}
+                            onChange={(e) => togglePermission('purchaseBilling', 'delete', e.target.checked)}
+                            className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                          />
+                          <span>Delete</span>
+                        </label>
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={accesses.purchaseBilling?.export}
+                            onChange={(e) => togglePermission('purchaseBilling', 'export', e.target.checked)}
+                            className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                          />
+                          <span>Export</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    {/* VENDORS WITH GRANULARITY */}
+                    <div className="md:col-span-2 p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2 font-bold text-slate-900 text-xs">
+                          <Store className="w-4 h-4 text-emerald-600" />
+                          <span>Vendors (with Contact & Bank Granularity)</span>
+                        </div>
+                      </div>
+
+                      {/* Main Vendor CRUD */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs pb-2 border-b border-slate-200">
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={accesses.vendors?.view}
+                            onChange={(e) => togglePermission('vendors', 'view', e.target.checked)}
+                            className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                          />
+                          <span>View Vendors</span>
+                        </label>
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={accesses.vendors?.update}
+                            onChange={(e) => togglePermission('vendors', 'update', e.target.checked)}
+                            className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                          />
+                          <span>Create / Edit</span>
+                        </label>
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={accesses.vendors?.delete}
+                            onChange={(e) => togglePermission('vendors', 'delete', e.target.checked)}
+                            className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                          />
+                          <span>Delete</span>
+                        </label>
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={accesses.vendors?.export}
+                            onChange={(e) => togglePermission('vendors', 'export', e.target.checked)}
+                            className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                          />
+                          <span>Export</span>
+                        </label>
+                      </div>
+
+                      {/* Granular Sub-permissions for Vendors */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                        {/* Contact details granularity */}
+                        <div className="bg-white p-2.5 rounded-lg border border-slate-200 space-y-1.5">
+                          <div className="text-[11px] font-bold text-slate-800 flex items-center gap-1">
+                            <Phone className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>Vendor Contact / SPOC Details</span>
+                          </div>
+                          <div className="flex gap-4 text-xs">
+                            <label className="flex items-center gap-1.5 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={accesses.vendors?.viewContact}
+                                onChange={(e) => togglePermission('vendors', 'viewContact', e.target.checked)}
+                                className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                              />
+                              <span>View Contact</span>
+                            </label>
+                            <label className="flex items-center gap-1.5 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={accesses.vendors?.updateContact}
+                                onChange={(e) => togglePermission('vendors', 'updateContact', e.target.checked)}
+                                className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                              />
+                              <span>Update Contact</span>
+                            </label>
+                          </div>
+                        </div>
+
+                        {/* Bank details granularity */}
+                        <div className="bg-white p-2.5 rounded-lg border border-slate-200 space-y-1.5">
+                          <div className="text-[11px] font-bold text-slate-800 flex items-center gap-1">
+                            <Building2 className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>Vendor Bank Account Details</span>
+                          </div>
+                          <div className="flex gap-4 text-xs">
+                            <label className="flex items-center gap-1.5 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={accesses.vendors?.viewBank}
+                                onChange={(e) => togglePermission('vendors', 'viewBank', e.target.checked)}
+                                className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                              />
+                              <span>View Bank Details</span>
+                            </label>
+                            <label className="flex items-center gap-1.5 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={accesses.vendors?.updateBank}
+                                onChange={(e) => togglePermission('vendors', 'updateBank', e.target.checked)}
+                                className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                               />
                               <span>Update Bank Details</span>
                             </label>

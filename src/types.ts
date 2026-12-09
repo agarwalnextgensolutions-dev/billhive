@@ -33,6 +33,20 @@ export interface Customer {
   _deleted?: SoftDeleteMeta;
 }
 
+export interface Vendor {
+  id: string;
+  companyName: string;
+  description?: string; // Optional field for vendor notes/description
+  address: string;
+  state: string;
+  gstin: string;
+  bankDetails: BankDetails;
+  spocDetails: SPOCDetails;
+  pocs?: SPOCDetails[];
+  addresses?: CustomerAddress[];
+  _deleted?: SoftDeleteMeta;
+}
+
 export interface CustomerAddress {
   id?: string;
   type: string; // e.g. Billing, Shipping, Warehouse, etc.
@@ -62,6 +76,8 @@ export interface Invoice {
   customerId?: string;
   amount: number;
   date: string;
+  dueDate?: string;
+  dueTerm?: string;
   state: string;
   status: 'Paid' | 'Pending' | 'Cancelled' | 'Deleted';
   paymentMode?: 'Cash' | 'UPI' | 'Net Banking' | 'Card' | string;
@@ -107,14 +123,122 @@ export interface Product {
   _deleted?: SoftDeleteMeta;
 }
 
+export interface UnitTotal {
+  unit: string;
+  total: number;
+}
+
+export interface PurchaseLineItem {
+  id?: string;
+  description?: string;
+  hsn_sac_code?: string;
+  quantity?: number;
+  unit?: string;
+  rate?: number;
+  amount?: number;
+}
+
+export interface PurchaseBill {
+  id: string;
+  companyId?: string;
+  vendorId?: string;
+
+  // Seller Details (Vendor)
+  seller_name?: string;
+  seller_address?: string;
+  seller_gstin: string; // Mandatory & unique match
+  seller_state_name?: string;
+  seller_state_code?: string;
+
+  // Buyer Details (Our Company)
+  buyer_name?: string;
+  buyer_address?: string;
+  buyer_gstin: string; // Mandatory
+  buyer_state_name?: string;
+  buyer_state_code?: string;
+
+  // Consignee Details (Ship To)
+  consignee_name?: string;
+  consignee_address?: string;
+  consignee_gstin?: string;
+  consignee_state_name?: string;
+  consignee_state_code?: string;
+
+  // Bill Meta
+  invoice_number?: string;
+  date_of_purchase?: string;
+  due_date?: string;
+  due_term?: string;
+  taxable_value?: number;
+  cgst_rate?: number;
+  cgst_amount?: number;
+  sgst_rate?: number;
+  sgst_amount?: number;
+  igst_rate?: number;
+  igst_amount?: number;
+  total_amount?: number;
+  total_nos?: number;
+  unit_totals?: UnitTotal[];
+
+  // Line items
+  order_details: PurchaseLineItem[];
+
+  // Payment status & attachment
+  payment_status: 'Paid' | 'Pending';
+  payment_mode?: string;
+  payment_date?: string;
+  payment_notes?: string;
+
+  // Stored original document attachment
+  file_data?: string; // Base64 data URI
+  file_name?: string;
+  file_type?: string;
+
+  _deleted?: SoftDeleteMeta;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface PaymentProofId {
+  label: string;
+  number: string;
+}
+
+export interface CustomerPayment {
+  id: string;
+  companyId?: string;
+  customerId?: string;
+  customerName: string;
+  amount: number;
+  paymentDate: string; // YYYY-MM-DD
+  paymentMode?: string;
+  notes?: string;
+  proofIds: PaymentProofId[];
+  file_data?: string; // Base64 Data URI (stored lazily)
+  file_name?: string;
+  file_type?: string;
+  _deleted?: SoftDeleteMeta;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export type SidebarTab =
   | 'admin-panel'
+  // Sell Module
+  | 'sell-ledger'
   | 'invoicing-dashboard'
   | 'new-invoice'
   | 'current-customers'
   | 'add-customer'
   | 'current-products'
   | 'add-product'
+  // Purchase Module
+  | 'purchase-billing'
+  | 'purchase-bills-dashboard'
+  | 'new-purchase-bill'
+  | 'current-vendors'
+  | 'add-vendor'
+  // Compliance & Settings
   | 'eway-bill'
   | 'company-details';
 
@@ -132,13 +256,24 @@ export interface CustomerModulePermissions extends ModulePermissions {
   updateBank: boolean;
 }
 
+export interface VendorModulePermissions extends ModulePermissions {
+  viewContact: boolean;
+  updateContact: boolean;
+  viewBank: boolean;
+  updateBank: boolean;
+}
+
 export interface UserAccesses {
+  ledger: ModulePermissions;
   invoicing: ModulePermissions;
   customers: CustomerModulePermissions;
   product: ModulePermissions;
   ewayBill: ModulePermissions;
   companyDetails: ModulePermissions;
   userManagement: ModulePermissions;
+  // Purchase Module Access Controls
+  purchaseBilling: ModulePermissions;
+  vendors: VendorModulePermissions;
 }
 
 export interface AppUser {

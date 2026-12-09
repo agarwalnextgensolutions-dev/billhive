@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Invoice, INDIAN_STATES, Customer, AppUser } from '../types';
 import { HiveIcon } from './HiveIcon';
 import { getCompanyDetails } from '../utils/companyHelper';
+import { formatDueDateLabel, isDueDateOverdue } from './DueDatePicker';
 import { generateInvoicePdfBase64 } from '../utils/pdfHelper';
 import { supabase } from '../utils/supabaseClient';
 import {
@@ -179,11 +180,27 @@ export function InvoiceDashboard({
 
   const ensureInvoicePdfData = async (inv: Invoice, force = false): Promise<string> => {
     if (inv.pdfData && !force) return inv.pdfData;
-    
+
+    if (!force && inv.id && !inv.id.startsWith('new-')) {
+      try {
+        const { data } = await supabase
+          .from('invoices')
+          .select('pdf_data')
+          .eq('id', inv.id)
+          .maybeSingle();
+        if (data?.pdf_data) {
+          inv.pdfData = data.pdf_data;
+          return data.pdf_data;
+        }
+      } catch {
+        // Fallback to compiling on the fly
+      }
+    }
+
     // Compile on the fly
     const customer = customers.find(c => c.companyName === inv.customerName || c.id === inv.customerId);
     const compiledPdf = await generateInvoicePdfBase64(inv, company, customer);
-    
+
     // Save to database silently
     inv.pdfData = compiledPdf;
     try {
@@ -195,7 +212,7 @@ export function InvoiceDashboard({
     } catch (err: any) {
       console.warn('Failed to silently cache compiled PDF in database:', err.message);
     }
-    
+
     return compiledPdf;
   };
 
@@ -251,10 +268,11 @@ export function InvoiceDashboard({
     setExportMessage('');
 
     try {
-      const headers = ['Invoice Number', 'Date', 'Customer Name', 'Amount (Tax Incl.)', 'Status', 'Payment Mode', 'CGST', 'SGST', 'IGST'];
+      const headers = ['Invoice Number', 'Date', 'Due Date', 'Customer Name', 'Amount (Tax Incl.)', 'Status', 'Payment Mode', 'CGST', 'SGST', 'IGST'];
       const rows = filteredInvoices.map(inv => [
         inv.invoiceNumber,
         inv.date,
+        inv.dueDate || 'N/A',
         inv.customerName,
         inv.amount,
         inv.status,
@@ -635,6 +653,17 @@ export function InvoiceDashboard({
                   <span className="font-mono font-bold text-slate-900 text-sm">
                     ₹ {inv.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                   </span>
+                  {inv.dueDate && (
+                    <span
+                      className={`text-[10px] font-semibold mt-0.5 ${
+                        isDueDateOverdue(inv.dueDate, inv.status === 'Paid' || inv.status === 'Cancelled')
+                          ? 'text-rose-600'
+                          : 'text-amber-700'
+                      }`}
+                    >
+                      Due by {formatDueDateLabel(inv.dueDate)}
+                    </span>
+                  )}
                   <span className="text-[10px] text-slate-400 font-mono mt-0.5">{inv.date}</span>
                 </div>
               </div>
@@ -643,6 +672,17 @@ export function InvoiceDashboard({
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-700">
                     {inv.state}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                      inv.status === 'Paid'
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : inv.status === 'Cancelled'
+                        ? 'bg-slate-200 text-slate-600'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    {inv.status}
                   </span>
                   {inv.paymentMode && (
                     <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600">
@@ -737,15 +777,39 @@ export function InvoiceDashboard({
                     </td>
                     <td className="px-6 py-4">
                       <div className="font-semibold text-slate-900">{inv.customerName}</div>
-                      {inv.paymentMode && (
-                        <span className="inline-flex items-center mt-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600">
-                          <CreditCard className="w-3 h-3 mr-1" />
-                          {inv.paymentMode}
+                      <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                        <span
+                          className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                            inv.status === 'Paid'
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : inv.status === 'Cancelled'
+                              ? 'bg-slate-200 text-slate-600'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {inv.status}
                         </span>
-                      )}
+                        {inv.paymentMode && (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600">
+                            <CreditCard className="w-3 h-3 mr-1" />
+                            {inv.paymentMode}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="px-6 py-4 font-semibold text-slate-900">
-                      ₹ {inv.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      <div>₹ {inv.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
+                      {inv.dueDate && (
+                        <div
+                          className={`text-[11px] font-medium mt-0.5 ${
+                            isDueDateOverdue(inv.dueDate, inv.status === 'Paid' || inv.status === 'Cancelled')
+                              ? 'text-rose-600 font-semibold'
+                              : 'text-slate-500'
+                          }`}
+                        >
+                          Due by {formatDueDateLabel(inv.dueDate)}
+                        </div>
+                      )}
                     </td>
                     <td className="px-6 py-4 text-slate-500 font-mono">
                       {inv.date}

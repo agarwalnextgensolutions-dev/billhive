@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { SidebarTab, AppUser } from '../types';
 import {
   LayoutDashboard,
@@ -15,6 +15,10 @@ import {
   User,
   ShieldCheck,
   X,
+  Receipt,
+  Store,
+  FileText,
+  BookOpen,
 } from 'lucide-react';
 import { HiveIcon } from './HiveIcon';
 import {
@@ -47,12 +51,33 @@ export function Sidebar({
   onCloseMobile,
 }: SidebarProps) {
   const [expandedSections, setExpandedSections] = useState({
+    sell: true,
     invoicing: true,
-    customers: true,
-    product: true,
+    customers: false,
+    product: false,
+    purchase: true,
+    billing: true,
+    vendors: false,
   });
 
-  const toggleSection = (section: 'invoicing' | 'customers' | 'product') => {
+  // Auto-expand section if the current active tab belongs to it
+  useEffect(() => {
+    if (currentTab === 'current-customers' || currentTab === 'add-customer') {
+      setExpandedSections((prev) => ({ ...prev, sell: true, customers: true }));
+    } else if (currentTab === 'current-products' || currentTab === 'add-product') {
+      setExpandedSections((prev) => ({ ...prev, sell: true, product: true }));
+    } else if (
+      currentTab === 'purchase-bills-dashboard' ||
+      currentTab === 'purchase-billing' ||
+      currentTab === 'new-purchase-bill'
+    ) {
+      setExpandedSections((prev) => ({ ...prev, purchase: true, billing: true }));
+    } else if (currentTab === 'current-vendors' || currentTab === 'add-vendor') {
+      setExpandedSections((prev) => ({ ...prev, purchase: true, vendors: true }));
+    }
+  }, [currentTab]);
+
+  const toggleSection = (section: keyof typeof expandedSections) => {
     setExpandedSections((prev) => ({
       ...prev,
       [section]: !prev[section],
@@ -61,6 +86,9 @@ export function Sidebar({
 
   const isAdmin = isUserAdmin(currentUser);
   const canAccessAdmin = isAdmin || canUserView(currentUser, 'userManagement');
+
+  // SELL module permissions
+  const showLedger = canUserView(currentUser, 'ledger');
 
   const showInvoicing = canUserView(currentUser, 'invoicing');
   const canCreateInvoice = canUserUpdate(currentUser, 'invoicing');
@@ -71,6 +99,18 @@ export function Sidebar({
   const showProducts = canUserView(currentUser, 'product');
   const canCreateProduct = canUserUpdate(currentUser, 'product');
 
+  const showSellSection = showLedger || showInvoicing || showCustomers || showProducts;
+
+  // PURCHASE module permissions
+  const showPurchaseBilling = canUserView(currentUser, 'purchaseBilling');
+  const canCreatePurchaseBill = canUserUpdate(currentUser, 'purchaseBilling');
+
+  const showVendors = canUserView(currentUser, 'vendors');
+  const canCreateVendor = canUserUpdate(currentUser, 'vendors');
+
+  const showPurchaseSection = showPurchaseBilling || showVendors;
+
+  // Compliance & Settings
   const showEWayBill = canUserView(currentUser, 'ewayBill');
   const showCompanyDetails = canUserView(currentUser, 'companyDetails');
 
@@ -149,162 +189,332 @@ export function Sidebar({
           </div>
         )}
 
-        {/* 2. INVOICING GROUP */}
-        {showInvoicing && (
-          <div>
+        {/* ==============================================================
+            2. SELL MODULE (INVOICING, CUSTOMERS, PRODUCT)
+           ============================================================== */}
+        {showSellSection && (
+          <div className="space-y-2">
+            {/* Broader Section Header: SELL */}
             {!isCollapsed ? (
               <div
-                className="flex items-center justify-between px-3 py-2 text-[10px] font-semibold text-[#64748b] uppercase tracking-wider cursor-pointer hover:text-slate-300"
-                onClick={() => toggleSection('invoicing')}
+                className="flex items-center justify-between px-3 py-1.5 text-xs font-black text-slate-200 tracking-wider cursor-pointer hover:text-white group select-none bg-slate-900/80 rounded-lg border border-slate-800/80"
+                onClick={() => toggleSection('sell')}
               >
-                <span>Invoicing</span>
-                <span className="text-[10px] text-slate-600">
-                  {expandedSections.invoicing ? '▼' : '▶'}
+                <div className="flex items-center gap-2">
+                  <div className="w-2 h-2 rounded-full bg-blue-500 shadow-xs shadow-blue-500/50"></div>
+                  <span className="font-extrabold text-blue-400 text-xs tracking-wider">SELL</span>
+                </div>
+                <span className="text-[10px] text-slate-500 group-hover:text-slate-300">
+                  {expandedSections.sell ? '▼' : '▶'}
                 </span>
               </div>
             ) : (
               <div className="h-px bg-slate-800 my-2" />
             )}
 
-            {(isCollapsed || expandedSections.invoicing) && (
-              <div className="mt-1 space-y-1">
-                <button
-                  id="sidebar-tab-dashboard"
-                  onClick={() => onTabChange('invoicing-dashboard')}
-                  className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
-                    currentTab === 'invoicing-dashboard'
-                      ? 'bg-[#3b82f6] text-white shadow-sm'
-                      : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <LayoutDashboard className="h-4 w-4 flex-shrink-0" />
-                  {!isCollapsed && <span className="ml-3 truncate">Dashboard</span>}
-                </button>
+            {(isCollapsed || expandedSections.sell) && (
+              <div className="space-y-3 pl-0 sm:pl-1">
+                {/* 2.0 LEDGER (ABOVE INVOICING) */}
+                {showLedger && (
+                  <div>
+                    <button
+                      id="sidebar-tab-sell-ledger"
+                      onClick={() => onTabChange('sell-ledger')}
+                      className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
+                        currentTab === 'sell-ledger'
+                          ? 'bg-[#3b82f6] text-white shadow-sm'
+                          : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <BookOpen className="h-4 w-4 flex-shrink-0" />
+                      {!isCollapsed && <span className="ml-3 truncate">Ledger</span>}
+                    </button>
+                  </div>
+                )}
 
-                {canCreateInvoice && (
-                  <button
-                    id="sidebar-tab-new-invoice"
-                    onClick={() => onTabChange('new-invoice')}
-                    className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
-                      currentTab === 'new-invoice'
-                        ? 'bg-[#3b82f6] text-white shadow-sm'
-                        : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    <PlusCircle className="h-4 w-4 flex-shrink-0" />
-                    {!isCollapsed && <span className="ml-3 truncate">New Invoice</span>}
-                  </button>
+                {/* 2.1 INVOICING */}
+                {showInvoicing && (
+                  <div>
+                    {!isCollapsed ? (
+                      <div
+                        className="flex items-center justify-between px-3 py-1.5 text-[10px] font-semibold text-[#94a3b8] uppercase tracking-wider cursor-pointer hover:text-slate-200"
+                        onClick={() => toggleSection('invoicing')}
+                      >
+                        <span>Invoicing</span>
+                        <span className="text-[9px] text-slate-600">
+                          {expandedSections.invoicing ? '▼' : '▶'}
+                        </span>
+                      </div>
+                    ) : null}
+
+                    {(isCollapsed || expandedSections.invoicing) && (
+                      <div className="mt-1 space-y-1">
+                        <button
+                          id="sidebar-tab-dashboard"
+                          onClick={() => onTabChange('invoicing-dashboard')}
+                          className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
+                            currentTab === 'invoicing-dashboard'
+                              ? 'bg-[#3b82f6] text-white shadow-sm'
+                              : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          <LayoutDashboard className="h-4 w-4 flex-shrink-0" />
+                          {!isCollapsed && <span className="ml-3 truncate">Dashboard</span>}
+                        </button>
+
+                        {canCreateInvoice && (
+                          <button
+                            id="sidebar-tab-new-invoice"
+                            onClick={() => onTabChange('new-invoice')}
+                            className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
+                              currentTab === 'new-invoice'
+                                ? 'bg-[#3b82f6] text-white shadow-sm'
+                                : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            <PlusCircle className="h-4 w-4 flex-shrink-0" />
+                            {!isCollapsed && <span className="ml-3 truncate">New Invoice</span>}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* 2.2 CUSTOMERS */}
+                {showCustomers && (
+                  <div>
+                    {!isCollapsed ? (
+                      <div
+                        className="flex items-center justify-between px-3 py-1.5 text-[10px] font-semibold text-[#94a3b8] uppercase tracking-wider cursor-pointer hover:text-slate-200"
+                        onClick={() => toggleSection('customers')}
+                      >
+                        <span>Customers</span>
+                        <span className="text-[9px] text-slate-600">
+                          {expandedSections.customers ? '▼' : '▶'}
+                        </span>
+                      </div>
+                    ) : null}
+
+                    {(isCollapsed || expandedSections.customers) && (
+                      <div className="mt-1 space-y-1">
+                        <button
+                          id="sidebar-tab-current-customers"
+                          onClick={() => onTabChange('current-customers')}
+                          className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
+                            currentTab === 'current-customers'
+                              ? 'bg-[#3b82f6] text-white shadow-sm'
+                              : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          <UserCheck className="h-4 w-4 flex-shrink-0" />
+                          {!isCollapsed && <span className="ml-3 truncate">Current Customers</span>}
+                        </button>
+
+                        {canCreateCustomer && (
+                          <button
+                            id="sidebar-tab-add-customer"
+                            onClick={() => onTabChange('add-customer')}
+                            className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
+                              currentTab === 'add-customer'
+                                ? 'bg-[#3b82f6] text-white shadow-sm'
+                                : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            <UserPlus className="h-4 w-4 flex-shrink-0" />
+                            {!isCollapsed && <span className="ml-3 truncate">Add Customer</span>}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* 2.3 PRODUCT */}
+                {showProducts && (
+                  <div>
+                    {!isCollapsed ? (
+                      <div
+                        className="flex items-center justify-between px-3 py-1.5 text-[10px] font-semibold text-[#94a3b8] uppercase tracking-wider cursor-pointer hover:text-slate-200"
+                        onClick={() => toggleSection('product')}
+                      >
+                        <span>Product</span>
+                        <span className="text-[9px] text-slate-600">
+                          {expandedSections.product ? '▼' : '▶'}
+                        </span>
+                      </div>
+                    ) : null}
+
+                    {(isCollapsed || expandedSections.product) && (
+                      <div className="mt-1 space-y-1">
+                        <button
+                          id="sidebar-tab-current-products"
+                          onClick={() => onTabChange('current-products')}
+                          className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
+                            currentTab === 'current-products'
+                              ? 'bg-[#3b82f6] text-white shadow-sm'
+                              : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          <Boxes className="h-4 w-4 flex-shrink-0" />
+                          {!isCollapsed && <span className="ml-3 truncate">Current Products</span>}
+                        </button>
+
+                        {canCreateProduct && (
+                          <button
+                            id="sidebar-tab-add-product"
+                            onClick={() => onTabChange('add-product')}
+                            className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
+                              currentTab === 'add-product'
+                                ? 'bg-[#3b82f6] text-white shadow-sm'
+                                : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            <PackagePlus className="h-4 w-4 flex-shrink-0" />
+                            {!isCollapsed && <span className="ml-3 truncate">Add Product</span>}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             )}
           </div>
         )}
 
-        {/* 3. CUSTOMERS GROUP */}
-        {showCustomers && (
-          <div>
+        {/* ==============================================================
+            3. PURCHASE MODULE (BILLING & VENDORS)
+           ============================================================== */}
+        {showPurchaseSection && (
+          <div className="space-y-2 pt-3 border-t border-slate-800">
+            {/* Broader Section Header: PURCHASE */}
             {!isCollapsed ? (
               <div
-                className="flex items-center justify-between px-3 py-2 text-[10px] font-semibold text-[#64748b] uppercase tracking-wider cursor-pointer hover:text-slate-300"
-                onClick={() => toggleSection('customers')}
+                className="flex items-center justify-between px-3 py-1.5 text-xs font-black text-slate-200 tracking-wider cursor-pointer hover:text-white group select-none bg-slate-900/80 rounded-lg border border-slate-800/80"
+                onClick={() => toggleSection('purchase')}
               >
-                <span>Customers</span>
-                <span className="text-[10px] text-slate-600">
-                  {expandedSections.customers ? '▼' : '▶'}
+                <div className="flex items-center gap-2">
+                  <div className="w-2 h-2 rounded-full bg-emerald-500 shadow-xs shadow-emerald-500/50"></div>
+                  <span className="font-extrabold text-emerald-400 text-xs tracking-wider">PURCHASE</span>
+                </div>
+                <span className="text-[10px] text-slate-500 group-hover:text-slate-300">
+                  {expandedSections.purchase ? '▼' : '▶'}
                 </span>
               </div>
             ) : (
               <div className="h-px bg-slate-800 my-2" />
             )}
 
-            {(isCollapsed || expandedSections.customers) && (
-              <div className="mt-1 space-y-1">
-                <button
-                  id="sidebar-tab-current-customers"
-                  onClick={() => onTabChange('current-customers')}
-                  className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
-                    currentTab === 'current-customers'
-                      ? 'bg-[#3b82f6] text-white shadow-sm'
-                      : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <UserCheck className="h-4 w-4 flex-shrink-0" />
-                  {!isCollapsed && <span className="ml-3 truncate">Current Customers</span>}
-                </button>
+            {(isCollapsed || expandedSections.purchase) && (
+              <div className="space-y-3 pl-0 sm:pl-1">
+                {/* 3.1 BILLING */}
+                {showPurchaseBilling && (
+                  <div>
+                    {!isCollapsed ? (
+                      <div
+                        className="flex items-center justify-between px-3 py-1.5 text-[10px] font-semibold text-[#94a3b8] uppercase tracking-wider cursor-pointer hover:text-slate-200"
+                        onClick={() => toggleSection('billing')}
+                      >
+                        <span>Billing</span>
+                        <span className="text-[9px] text-slate-600">
+                          {expandedSections.billing ? '▼' : '▶'}
+                        </span>
+                      </div>
+                    ) : null}
 
-                {canCreateCustomer && (
-                  <button
-                    id="sidebar-tab-add-customer"
-                    onClick={() => onTabChange('add-customer')}
-                    className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
-                      currentTab === 'add-customer'
-                        ? 'bg-[#3b82f6] text-white shadow-sm'
-                        : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    <UserPlus className="h-4 w-4 flex-shrink-0" />
-                    {!isCollapsed && <span className="ml-3 truncate">Add Customer</span>}
-                  </button>
+                    {(isCollapsed || expandedSections.billing) && (
+                      <div className="mt-1 space-y-1">
+                        <button
+                          id="sidebar-tab-purchase-bills-dashboard"
+                          onClick={() => onTabChange('purchase-bills-dashboard')}
+                          className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
+                            currentTab === 'purchase-bills-dashboard' || currentTab === 'purchase-billing'
+                              ? 'bg-emerald-600 text-white shadow-sm'
+                              : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          <LayoutDashboard className="h-4 w-4 flex-shrink-0" />
+                          {!isCollapsed && <span className="ml-3 truncate">Dashboard</span>}
+                        </button>
+
+                        {canCreatePurchaseBill && (
+                          <button
+                            id="sidebar-tab-new-purchase-bill"
+                            onClick={() => onTabChange('new-purchase-bill')}
+                            className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
+                              currentTab === 'new-purchase-bill'
+                                ? 'bg-emerald-600 text-white shadow-sm'
+                                : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            <PlusCircle className="h-4 w-4 flex-shrink-0" />
+                            {!isCollapsed && <span className="ml-3 truncate">New Bill</span>}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* 3.2 VENDORS */}
+                {showVendors && (
+                  <div>
+                    {!isCollapsed ? (
+                      <div
+                        className="flex items-center justify-between px-3 py-1.5 text-[10px] font-semibold text-[#94a3b8] uppercase tracking-wider cursor-pointer hover:text-slate-200"
+                        onClick={() => toggleSection('vendors')}
+                      >
+                        <span>Vendors</span>
+                        <span className="text-[9px] text-slate-600">
+                          {expandedSections.vendors ? '▼' : '▶'}
+                        </span>
+                      </div>
+                    ) : null}
+
+                    {(isCollapsed || expandedSections.vendors) && (
+                      <div className="mt-1 space-y-1">
+                        <button
+                          id="sidebar-tab-current-vendors"
+                          onClick={() => onTabChange('current-vendors')}
+                          className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
+                            currentTab === 'current-vendors'
+                              ? 'bg-emerald-600 text-white shadow-sm'
+                              : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          <Store className="h-4 w-4 flex-shrink-0" />
+                          {!isCollapsed && <span className="ml-3 truncate">Current Vendors</span>}
+                        </button>
+
+                        {canCreateVendor && (
+                          <button
+                            id="sidebar-tab-add-vendor"
+                            onClick={() => onTabChange('add-vendor')}
+                            className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
+                              currentTab === 'add-vendor'
+                                ? 'bg-emerald-600 text-white shadow-sm'
+                                : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            <PlusCircle className="h-4 w-4 flex-shrink-0" />
+                            {!isCollapsed && <span className="ml-3 truncate">Add Vendor</span>}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             )}
           </div>
         )}
 
-        {/* 4. PRODUCT GROUP */}
-        {showProducts && (
-          <div>
-            {!isCollapsed ? (
-              <div
-                className="flex items-center justify-between px-3 py-2 text-[10px] font-semibold text-[#64748b] uppercase tracking-wider cursor-pointer hover:text-slate-300"
-                onClick={() => toggleSection('product')}
-              >
-                <span>Product</span>
-                <span className="text-[10px] text-slate-600">
-                  {expandedSections.product ? '▼' : '▶'}
-                </span>
-              </div>
-            ) : (
-              <div className="h-px bg-slate-800 my-2" />
-            )}
-
-            {(isCollapsed || expandedSections.product) && (
-              <div className="mt-1 space-y-1">
-                <button
-                  id="sidebar-tab-current-products"
-                  onClick={() => onTabChange('current-products')}
-                  className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
-                    currentTab === 'current-products'
-                      ? 'bg-[#3b82f6] text-white shadow-sm'
-                      : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <Boxes className="h-4 w-4 flex-shrink-0" />
-                  {!isCollapsed && <span className="ml-3 truncate">Current Products</span>}
-                </button>
-
-                {canCreateProduct && (
-                  <button
-                    id="sidebar-tab-add-product"
-                    onClick={() => onTabChange('add-product')}
-                    className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
-                      currentTab === 'add-product'
-                        ? 'bg-[#3b82f6] text-white shadow-sm'
-                        : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    <PackagePlus className="h-4 w-4 flex-shrink-0" />
-                    {!isCollapsed && <span className="ml-3 truncate">Add Product</span>}
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* 5. COMPLIANCE & SETTINGS */}
+        {/* ==============================================================
+            4. COMPLIANCE & SETTINGS
+           ============================================================== */}
         {(showEWayBill || showCompanyDetails) && (
-          <div className="pt-2 border-t border-slate-800 space-y-1">
+          <div className="pt-3 border-t border-slate-800 space-y-1">
             {!isCollapsed && (
               <div className="px-3 py-1 text-[10px] font-semibold text-[#64748b] uppercase tracking-wider">
                 Compliance & Settings
