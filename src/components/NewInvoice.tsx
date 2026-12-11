@@ -27,7 +27,7 @@ interface NewInvoiceProps {
   customers: Customer[];
   products: Product[];
   invoices: Invoice[];
-  onSaveInvoice: (invoice: Invoice) => void;
+  onSaveInvoice: (invoice: Invoice) => void | Promise<void>;
   onAddCustomer: (customer: Customer) => any;
   onCancel: () => void;
   editingInvoice?: Invoice | null;
@@ -74,6 +74,7 @@ export function NewInvoice({
 
   // Products selection list
   const [invoiceItems, setInvoiceItems] = useState<InvoiceItem[]>([]);
+  const [draftNums, setDraftNums] = useState<Record<string, string>>({});
   const [productSearchText, setProductSearchText] = useState('');
   const [showProductDropdown, setShowProductDropdown] = useState(false);
   const [amount, setAmount] = useState<number>(0);
@@ -96,7 +97,11 @@ export function NewInvoice({
       setPaymentTerms(editingInvoice.termsOfDelivery || ''); // payment terms mapped
       setReferenceNumber(editingInvoice.referenceNumber || '');
       setReferenceDate(editingInvoice.referenceDate || '');
-      setRefSameAsInv(editingInvoice.referenceNumber === editingInvoice.invoiceNumber);
+      setRefSameAsInv(
+        Boolean(editingInvoice.referenceNumber) &&
+          editingInvoice.referenceNumber === editingInvoice.invoiceNumber &&
+          (!editingInvoice.referenceDate || editingInvoice.referenceDate === editingInvoice.date)
+      );
       setDispatchDocNo(editingInvoice.dispatchDocNo || '');
       setDispatchSameAsInv(editingInvoice.dispatchDocNo === editingInvoice.invoiceNumber);
       setDispatchThrough(editingInvoice.dispatchThrough || '');
@@ -150,12 +155,13 @@ export function NewInvoice({
     }
   }, [editingInvoice, customers, invoices]);
 
-  // Mirror invoice number if checkboxes are checked
+  // Mirror invoice number and date if Reference Info checkbox is checked
   useEffect(() => {
     if (refSameAsInv) {
       setReferenceNumber(invoiceNumber);
+      setReferenceDate(date);
     }
-  }, [invoiceNumber, refSameAsInv]);
+  }, [invoiceNumber, date, refSameAsInv]);
 
   useEffect(() => {
     if (dispatchSameAsInv) {
@@ -284,7 +290,29 @@ export function NewInvoice({
     }));
   };
 
+  const handleNumericDraftChange = (
+    index: number,
+    field: 'quantity' | 'rate',
+    raw: string
+  ) => {
+    const key = `${index}-${field}`;
+    setDraftNums((prev) => ({ ...prev, [key]: raw }));
+    const parsed = raw.trim() === '' ? 0 : Math.max(0, Number(raw) || 0);
+    handleItemPropertyChange(index, field, parsed);
+  };
+
+  const handleNumericDraftBlur = (index: number, field: 'quantity' | 'rate') => {
+    const key = `${index}-${field}`;
+    setDraftNums((prev) => {
+      if (!(key in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[key];
+      return copy;
+    });
+  };
+
   const handleRemoveItem = (index: number) => {
+    setDraftNums({});
     setInvoiceItems(prev => prev.filter((_, idx) => idx !== index));
   };
 
@@ -301,7 +329,7 @@ export function NewInvoice({
     setInvoiceItems([...invoiceItems, newItem]);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (!customerName.trim()) {
@@ -364,19 +392,17 @@ export function NewInvoice({
 
     // Asynchronously generate PDF before saving to database
     setIsGeneratingPdf(true);
-    generateInvoicePdfBase64(compiledInvoice, company, selectedCustomer)
-      .then((pdfBase64) => {
+    try {
+      try {
+        const pdfBase64 = await generateInvoicePdfBase64(compiledInvoice, company, selectedCustomer);
         compiledInvoice.pdfData = pdfBase64;
-        onSaveInvoice(compiledInvoice);
-      })
-      .catch((err) => {
-        console.error("PDF generation failed:", err);
-        // Fallback: save without PDF if pdf generation completely fails
-        onSaveInvoice(compiledInvoice);
-      })
-      .finally(() => {
-        setIsGeneratingPdf(false);
-      });
+      } catch (err) {
+        console.error('PDF generation failed:', err);
+      }
+      await onSaveInvoice(compiledInvoice);
+    } finally {
+      setIsGeneratingPdf(false);
+    }
   };
 
   const selectedCustomerObj = customers.find(c => c.id === selectedCustomerId);
@@ -514,12 +540,16 @@ export function NewInvoice({
                       type="checkbox"
                       checked={refSameAsInv}
                       onChange={(e) => {
-                        setRefSameAsInv(e.target.checked);
-                        if (e.target.checked) setReferenceNumber(invoiceNumber);
+                        const checked = e.target.checked;
+                        setRefSameAsInv(checked);
+                        if (checked) {
+                          setReferenceNumber(invoiceNumber);
+                          setReferenceDate(date);
+                        }
                       }}
                       className="rounded border-[#e2e8f0] text-[#3b82f6] focus:ring-[#3b82f6]/20"
                     />
-                    Same as Invoice No.
+                    Same as Invoice No. & Date
                   </label>
                 </div>
 
@@ -549,10 +579,11 @@ export function NewInvoice({
                     <input
                       id="ref-date"
                       type="date"
+                      disabled={refSameAsInv}
                       value={referenceDate}
                       onChange={(e) => setReferenceDate(e.target.value)}
                       onKeyDown={handleKeyDownEnter}
-                      className="mt-1.5 block w-full px-3 py-2 border border-[#e2e8f0] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#3b82f6]/20 focus:border-[#3b82f6] text-xs font-mono text-slate-900"
+                      className="mt-1.5 block w-full px-3 py-2 border border-[#e2e8f0] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#3b82f6]/20 focus:border-[#3b82f6] text-xs font-mono text-slate-900 disabled:bg-slate-100 disabled:text-slate-500 transition-colors"
                     />
                   </div>
                 </div>
@@ -985,10 +1016,13 @@ export function NewInvoice({
                           <label className="block text-[10px] font-bold text-slate-500 mb-0.5">Quantity</label>
                           <input
                             type="number"
-                            min={1}
+                            min={0}
+                            step="any"
                             required
-                            value={item.quantity || ''}
-                            onChange={(e) => handleItemPropertyChange(idx, 'quantity', Math.max(1, parseInt(e.target.value) || 0))}
+                            value={draftNums[`${idx}-quantity`] ?? (item.quantity > 0 ? String(item.quantity) : '')}
+                            onChange={(e) => handleNumericDraftChange(idx, 'quantity', e.target.value)}
+                            onBlur={() => handleNumericDraftBlur(idx, 'quantity')}
+                            placeholder="Qty"
                             className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-800 bg-white"
                           />
                         </div>
@@ -999,8 +1033,9 @@ export function NewInvoice({
                             min={0}
                             step="any"
                             required
-                            value={item.rate || ''}
-                            onChange={(e) => handleItemPropertyChange(idx, 'rate', Math.max(0, parseFloat(e.target.value) || 0))}
+                            value={draftNums[`${idx}-rate`] ?? (item.rate > 0 ? String(item.rate) : '')}
+                            onChange={(e) => handleNumericDraftChange(idx, 'rate', e.target.value)}
+                            onBlur={() => handleNumericDraftBlur(idx, 'rate')}
                             placeholder="0.00"
                             className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-800 bg-white"
                           />
@@ -1081,11 +1116,14 @@ export function NewInvoice({
                           <td className="px-4 py-4">
                             <input
                               type="number"
-                              min={1}
+                              min={0}
+                              step="any"
                               required
-                              value={item.quantity || ''}
-                              onChange={(e) => handleItemPropertyChange(idx, 'quantity', Math.max(1, parseInt(e.target.value) || 0))}
+                              value={draftNums[`${idx}-quantity`] ?? (item.quantity > 0 ? String(item.quantity) : '')}
+                              onChange={(e) => handleNumericDraftChange(idx, 'quantity', e.target.value)}
+                              onBlur={() => handleNumericDraftBlur(idx, 'quantity')}
                               onKeyDown={handleKeyDownEnter}
+                              placeholder="Qty"
                               className="w-full px-2 py-1.5 border border-slate-200 rounded-md focus:outline-none focus:border-[#3b82f6] text-xs font-mono font-bold text-slate-800"
                             />
                           </td>
@@ -1106,8 +1144,9 @@ export function NewInvoice({
                               min={0}
                               step="any"
                               required
-                              value={item.rate || ''}
-                              onChange={(e) => handleItemPropertyChange(idx, 'rate', Math.max(0, parseFloat(e.target.value) || 0))}
+                              value={draftNums[`${idx}-rate`] ?? (item.rate > 0 ? String(item.rate) : '')}
+                              onChange={(e) => handleNumericDraftChange(idx, 'rate', e.target.value)}
+                              onBlur={() => handleNumericDraftBlur(idx, 'rate')}
                               onKeyDown={handleKeyDownEnter}
                               placeholder="0.00"
                               className="w-full px-2 py-1.5 border border-slate-200 rounded-md focus:outline-none focus:border-[#3b82f6] text-xs font-mono font-bold text-slate-800"

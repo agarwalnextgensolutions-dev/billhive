@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Invoice, INDIAN_STATES, Customer, AppUser } from '../types';
 import { HiveIcon } from './HiveIcon';
 import { getCompanyDetails } from '../utils/companyHelper';
 import { formatDueDateLabel, isDueDateOverdue } from './DueDatePicker';
 import { generateInvoicePdfBase64 } from '../utils/pdfHelper';
+import { copyTextSafely, dataUriToBlob, openPdfDocument, triggerDownloadFromDataUri } from '../utils/fileHelper';
 import { supabase } from '../utils/supabaseClient';
 import {
   isUserAdmin,
@@ -29,6 +30,9 @@ import {
   CheckCircle,
   RefreshCw,
   RotateCcw,
+  ExternalLink,
+  Copy,
+  Check,
 } from 'lucide-react';
 
 interface InvoiceDashboardProps {
@@ -90,9 +94,29 @@ export function InvoiceDashboard({
 
   // UI interaction states
   const [viewingInvoice, setViewingInvoice] = useState<Invoice | null>(null);
+  const [viewingPdfBlobUrl, setViewingPdfBlobUrl] = useState<string | null>(null);
   const [sharingInvoice, setSharingInvoice] = useState<Invoice | null>(null);
+  const [isPreparingShare, setIsPreparingShare] = useState(false);
+  const [shareCopied, setShareCopied] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [exportMessage, setExportMessage] = useState('');
+
+  // Create and cleanly revoke Blob URL for mobile/desktop PDF preview
+  useEffect(() => {
+    if (!viewingInvoice?.pdfData) {
+      setViewingPdfBlobUrl(null);
+      return;
+    }
+    const url = viewingInvoice.pdfData.startsWith('data:')
+      ? URL.createObjectURL(dataUriToBlob(viewingInvoice.pdfData))
+      : viewingInvoice.pdfData;
+    setViewingPdfBlobUrl(url);
+    return () => {
+      if (url.startsWith('blob:')) {
+        URL.revokeObjectURL(url);
+      }
+    };
+  }, [viewingInvoice?.pdfData]);
 
   // Helpers for date ranges
   const getRanges = () => {
@@ -232,13 +256,25 @@ export function InvoiceDashboard({
   const handleDownload = async (inv: Invoice) => {
     try {
       const pdfBase64 = await ensureInvoicePdfData(inv);
-      const link = document.createElement('a');
-      link.href = pdfBase64;
-      link.download = `${inv.invoiceNumber}_${inv.customerName}.pdf`;
-      link.click();
+      const safeInv = (inv.invoiceNumber || 'Invoice').replace(/[/\\:*?"<>|]+/g, '_');
+      triggerDownloadFromDataUri(pdfBase64, `${safeInv}_${inv.customerName}.pdf`);
     } catch (err: any) {
       alert('Failed to generate or download PDF: ' + err.message);
     }
+  };
+
+  const handleOpenViewingPdf = () => {
+    if (!viewingInvoice?.pdfData) return;
+    const safeInv = (viewingInvoice.invoiceNumber || 'Invoice').replace(/[/\\:*?"<>|]+/g, '_');
+    const serverUrl =
+      viewingInvoice.id && !viewingInvoice.id.startsWith('new-')
+        ? `${window.location.origin}/api/invoice-pdf?id=${encodeURIComponent(viewingInvoice.id)}`
+        : undefined;
+    openPdfDocument(
+      viewingInvoice.pdfData,
+      `${safeInv}_${viewingInvoice.customerName}.pdf`,
+      serverUrl
+    );
   };
 
   // Open view modal and compile preview if missing
@@ -252,9 +288,19 @@ export function InvoiceDashboard({
     }
   };
 
-  // Share simulation
-  const handleShare = (inv: Invoice) => {
+  // Open share modal and ensure PDF is persisted in DB so link works for external viewers
+  const handleShare = async (inv: Invoice) => {
+    setShareCopied(false);
     setSharingInvoice(inv);
+    setIsPreparingShare(true);
+    try {
+      const pdfBase64 = await ensureInvoicePdfData(inv);
+      setSharingInvoice((prev) => (prev && prev.id === inv.id ? { ...prev, pdfData: pdfBase64 } : prev));
+    } catch (err: any) {
+      console.error('Could not prepare shareable PDF:', err.message);
+    } finally {
+      setIsPreparingShare(false);
+    }
   };
 
   // Export CSV of filtered invoices
@@ -907,16 +953,108 @@ export function InvoiceDashboard({
               </button>
             </div>
 
-            {/* PDF Iframe Viewer */}
-            <div className="flex-1 bg-slate-100 relative overflow-hidden flex flex-col items-center justify-center">
-              {viewingInvoice.pdfData ? (
-                <iframe
-                  src={viewingInvoice.pdfData}
-                  className="w-full h-full border-0"
-                  title="Invoice PDF Preview"
-                />
+            {/* PDF Viewer: Native Iframe on Desktop + Mobile-Friendly Summary & Native PDF Launcher */}
+            <div className="flex-1 bg-slate-100 relative overflow-hidden flex flex-col">
+              {viewingInvoice.pdfData && viewingPdfBlobUrl ? (
+                <>
+                  {/* Desktop embedded PDF iframe */}
+                  <div className="hidden md:flex flex-1 w-full h-full">
+                    <iframe
+                      src={viewingPdfBlobUrl}
+                      className="w-full h-full border-0"
+                      title="Invoice PDF Preview"
+                    />
+                  </div>
+
+                  {/* Mobile interactive invoice view + Open PDF button (mobile iframes fail to render data PDFs cleanly) */}
+                  <div className="flex md:hidden flex-1 flex-col overflow-y-auto p-3 space-y-3">
+                    <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-blue-900">
+                        3-Page GST Tax Invoice PDF ready
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleOpenViewingPdf}
+                        className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg flex items-center gap-1 flex-shrink-0 cursor-pointer"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        Open PDF
+                      </button>
+                    </div>
+
+                    <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3 text-xs shadow-xs">
+                      <div className="flex items-start justify-between border-b border-slate-100 pb-2.5">
+                        <div>
+                          <div className="font-extrabold text-slate-900 uppercase">{companyDetails.legalName}</div>
+                          <div className="text-[10px] font-mono text-slate-500">GSTIN: {companyDetails.gstin}</div>
+                        </div>
+                        <span className="px-2 py-0.5 bg-slate-100 rounded text-[10px] font-bold text-slate-700">
+                          {viewingInvoice.status}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 text-[11px]">
+                        <div>
+                          <span className="text-slate-400 block text-[10px]">Billed To</span>
+                          <span className="font-bold text-slate-800">{viewingInvoice.customerName}</span>
+                        </div>
+                        <div className="text-right font-mono">
+                          <span className="text-slate-400 block text-[10px] font-sans">Invoice Date</span>
+                          <span className="font-semibold text-slate-800">{viewingInvoice.date}</span>
+                          {viewingInvoice.dueDate && (
+                            <span className="block text-[10px] text-amber-700 font-semibold">
+                              Due: {formatDueDateLabel(viewingInvoice.dueDate)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="border-t border-slate-100 pt-2 space-y-1.5">
+                        <div className="text-[10px] font-bold text-slate-400 uppercase">Items ({viewingInvoice.items?.length || 0})</div>
+                        {(viewingInvoice.items || []).map((it, idx) => (
+                          <div key={idx} className="flex items-start justify-between gap-2 py-1 border-b border-slate-50 last:border-b-0">
+                            <div>
+                              <div className="font-semibold text-slate-800">{it.name}</div>
+                              <div className="text-[10px] text-slate-400 font-mono">
+                                HSN {it.hsnCode} • {it.quantity} {it.unit} × ₹{Number(it.rate).toFixed(2)}
+                              </div>
+                            </div>
+                            <div className="font-mono font-bold text-slate-900">
+                              ₹{(Number(it.quantity) * Number(it.rate)).toFixed(2)}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="bg-slate-50 p-3 rounded-lg space-y-1 font-mono text-[11px]">
+                        {(viewingInvoice.taxCgst || 0) > 0 && (
+                          <>
+                            <div className="flex justify-between text-slate-500">
+                              <span>CGST (9%)</span>
+                              <span>₹{(viewingInvoice.taxCgst || 0).toFixed(2)}</span>
+                            </div>
+                            <div className="flex justify-between text-slate-500">
+                              <span>SGST (9%)</span>
+                              <span>₹{(viewingInvoice.taxSgst || 0).toFixed(2)}</span>
+                            </div>
+                          </>
+                        )}
+                        {(viewingInvoice.taxIgst || 0) > 0 && (
+                          <div className="flex justify-between text-slate-500">
+                            <span>IGST (18%)</span>
+                            <span>₹{(viewingInvoice.taxIgst || 0).toFixed(2)}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between font-bold text-slate-900 text-sm border-t border-slate-200 pt-1">
+                          <span>Grand Total</span>
+                          <span>₹{viewingInvoice.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </>
               ) : (
-                <div className="p-6 sm:p-8 text-center space-y-4 bg-white rounded-2xl shadow-sm border border-slate-200 m-4">
+                <div className="p-6 sm:p-8 text-center space-y-4 bg-white rounded-2xl shadow-sm border border-slate-200 m-auto">
                   <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-blue-600 mx-auto"></div>
                   <p className="text-sm font-semibold text-slate-600">Compiling 3-Page PDF document on the fly...</p>
                   <p className="text-xs text-slate-400">Please wait while the recipient, transporter, and supplier copies are generated.</p>
@@ -936,6 +1074,16 @@ export function InvoiceDashboard({
                 <RefreshCw className={`w-3.5 h-3.5 sm:w-4 sm:h-4 mr-1.5 ${isRegenerating ? 'animate-spin' : ''}`} />
                 {isRegenerating ? 'Regenerating...' : 'Regenerate'}
               </button>
+              {viewingInvoice.pdfData && (
+                <button
+                  type="button"
+                  onClick={handleOpenViewingPdf}
+                  className="px-3 sm:px-4 py-2 bg-blue-600 text-white rounded-xl text-xs sm:text-sm font-semibold hover:bg-blue-700 transition-colors flex items-center shadow-sm cursor-pointer"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 sm:w-4 sm:h-4 mr-1.5" />
+                  Open PDF
+                </button>
+              )}
               {canExport && (
                 <button
                   onClick={() => handleDownload(viewingInvoice)}
@@ -957,57 +1105,92 @@ export function InvoiceDashboard({
       )}
 
       {/* Share Modal */}
-      {sharingInvoice && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden border border-slate-100 p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                <Share2 className="w-5 h-5 text-purple-600" />
-                Share Invoice {sharingInvoice.invoiceNumber}
-              </h3>
-              <button
-                onClick={() => setSharingInvoice(null)}
-                className="p-1 rounded-full text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <p className="text-sm text-slate-500">Copy the direct billing checkout link or share instantly via workspace channels.</p>
-            <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 flex items-center justify-between font-mono text-xs text-slate-600">
-              <span className="truncate">https://billhive.io/checkout/{sharingInvoice.invoiceNumber}</span>
-              <button
-                onClick={() => {
-                  navigator.clipboard.writeText(`https://billhive.io/checkout/${sharingInvoice.invoiceNumber}`);
-                  alert('Copied to clipboard!');
-                }}
-                className="ml-2 text-blue-600 font-bold hover:underline cursor-pointer"
-              >
-                Copy
-              </button>
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                onClick={() => {
-                  alert('Shared successfully via WhatsApp!');
-                  setSharingInvoice(null);
-                }}
-                className="px-3.5 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700 transition-colors cursor-pointer"
-              >
-                WhatsApp
-              </button>
-              <button
-                onClick={() => {
-                  alert('Shared successfully via Email!');
-                  setSharingInvoice(null);
-                }}
-                className="px-3.5 py-1.5 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700 transition-colors cursor-pointer"
-              >
-                Email
-              </button>
+      {sharingInvoice && (() => {
+        const pdfShareUrl = `${window.location.origin}/api/invoice-pdf?id=${encodeURIComponent(sharingInvoice.id)}`;
+        return (
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden border border-slate-100 p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                  <Share2 className="w-5 h-5 text-purple-600" />
+                  Share Invoice {sharingInvoice.invoiceNumber}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setSharingInvoice(null)}
+                  className="p-1 rounded-full text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <p className="text-xs sm:text-sm text-slate-500">
+                Copy the direct PDF link below so anyone can open and view this invoice, or download the PDF file directly.
+              </p>
+
+              {isPreparingShare ? (
+                <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl flex items-center gap-2 text-xs text-blue-800 font-semibold">
+                  <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin flex-shrink-0" />
+                  <span>Preparing shareable PDF link...</span>
+                </div>
+              ) : (
+                <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-2 font-mono text-xs text-slate-600">
+                  <span className="truncate select-all">{pdfShareUrl}</span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const ok = await copyTextSafely(pdfShareUrl);
+                      if (ok) {
+                        setShareCopied(true);
+                        window.setTimeout(() => setShareCopied(false), 2500);
+                      } else {
+                        alert(`Copy this PDF link:\n${pdfShareUrl}`);
+                      }
+                    }}
+                    className={`px-2.5 py-1 rounded-lg font-sans font-bold text-xs flex items-center gap-1 flex-shrink-0 cursor-pointer transition-colors ${
+                      shareCopied
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : 'bg-blue-600 text-white hover:bg-blue-700'
+                    }`}
+                  >
+                    {shareCopied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" /> Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" /> Copy Link
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                {!isPreparingShare && (
+                  <a
+                    href={pdfShareUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    View PDF
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleDownload(sharingInvoice)}
+                  className="px-4 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold hover:bg-emerald-700 transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download PDF
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

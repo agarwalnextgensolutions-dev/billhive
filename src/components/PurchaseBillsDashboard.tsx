@@ -2,6 +2,7 @@ import { useState, useMemo, type FormEvent } from 'react';
 import { PurchaseBill, AppUser, INDIAN_STATES } from '../types';
 import { loadPurchaseBillFile } from '../utils/purchaseBillHelper';
 import { formatDueDateLabel, isDueDateOverdue } from './DueDatePicker';
+import { DocumentViewerModal } from './DocumentViewerModal';
 import {
   isUserAdmin,
   canUserUpdate,
@@ -937,58 +938,15 @@ export function PurchaseBillsDashboard({
           MODAL 2: DOCUMENT VIEWER MODAL
          ============================================================== */}
       {selectedBillForDoc && (selectedBillForDoc.file_data || selectedBillForDoc.file_name) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-3 sm:p-6">
-          <div className="bg-white rounded-2xl max-w-4xl w-full h-[85vh] flex flex-col shadow-2xl overflow-hidden">
-            <div className="px-5 py-3 border-b border-slate-200 flex items-center justify-between bg-slate-50">
-              <div className="flex items-center gap-2">
-                <FileText className="w-5 h-5 text-emerald-600" />
-                <span className="font-bold text-sm text-slate-800 truncate">
-                  {selectedBillForDoc.file_name || `Bill_${selectedBillForDoc.invoice_number || selectedBillForDoc.id}`}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                {selectedBillForDoc.file_data && (
-                  <a
-                    href={selectedBillForDoc.file_data}
-                    download={selectedBillForDoc.file_name || `Bill_${selectedBillForDoc.invoice_number || 'document'}`}
-                    className="px-3 py-1 bg-emerald-600 text-white text-xs font-bold rounded-lg hover:bg-emerald-700 transition-colors"
-                  >
-                    Download
-                  </a>
-                )}
-                <button
-                  onClick={() => setSelectedBillForDoc(null)}
-                  className="p-1 text-slate-400 hover:text-slate-800 rounded-lg cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-
-            <div className="flex-1 bg-slate-100 overflow-auto p-4 flex items-center justify-center">
-              {isLoadingDoc ? (
-                <div className="text-center space-y-2">
-                  <div className="w-8 h-8 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto" />
-                  <p className="text-xs font-semibold text-slate-500">Loading document...</p>
-                </div>
-              ) : !selectedBillForDoc.file_data ? (
-                <p className="text-xs text-slate-500">Document file could not be loaded.</p>
-              ) : selectedBillForDoc.file_type === 'application/pdf' ? (
-                <iframe
-                  src={selectedBillForDoc.file_data}
-                  className="w-full h-full rounded-xl border border-slate-300 bg-white"
-                  title="Purchase Bill Document"
-                />
-              ) : (
-                <img
-                  src={selectedBillForDoc.file_data}
-                  alt={selectedBillForDoc.file_name || 'Bill'}
-                  className="max-w-full max-h-full object-contain rounded-xl shadow-lg"
-                />
-              )}
-            </div>
-          </div>
-        </div>
+        <DocumentViewerModal
+          title={selectedBillForDoc.file_name || `Bill_${selectedBillForDoc.invoice_number || selectedBillForDoc.id}`}
+          fileData={selectedBillForDoc.file_data}
+          fileType={selectedBillForDoc.file_type}
+          fileName={selectedBillForDoc.file_name || `Bill_${selectedBillForDoc.invoice_number || 'document'}`}
+          isLoading={isLoadingDoc}
+          accent="emerald"
+          onClose={() => setSelectedBillForDoc(null)}
+        />
       )}
 
       {/* ==============================================================

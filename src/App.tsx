@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, Fragment } from 'react';
 import {
   SidebarTab,
   Customer,
@@ -98,6 +98,47 @@ export function App() {
   const [currentTab, setCurrentTab] = useState<SidebarTab>('invoicing-dashboard');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [showMobileSidebar, setShowMobileSidebar] = useState(false);
+  const isPoppingHistoryRef = useRef(false);
+
+  // Sync browser Back/Forward navigation across tabs seamlessly
+  useEffect(() => {
+    try {
+      if (!window.history.state || !window.history.state.tab) {
+        window.history.replaceState({ tab: currentTab }, '', `#${currentTab}`);
+      }
+    } catch {
+      // ignore
+    }
+
+    const handlePopState = (e: PopStateEvent) => {
+      const targetTab = e.state?.tab as SidebarTab | undefined;
+      if (targetTab) {
+        isPoppingHistoryRef.current = true;
+        setEditingCustomer(null);
+        setEditingVendor(null);
+        setEditingInvoice(null);
+        setEditingPurchaseBill(null);
+        setCurrentTab(targetTab);
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  useEffect(() => {
+    if (isPoppingHistoryRef.current) {
+      isPoppingHistoryRef.current = false;
+      return;
+    }
+    try {
+      if (window.history.state?.tab !== currentTab) {
+        window.history.pushState({ tab: currentTab }, '', `#${currentTab}`);
+      }
+    } catch {
+      // ignore
+    }
+  }, [currentTab]);
 
   // Edit Buffer States
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
@@ -1223,9 +1264,15 @@ export function App() {
 
           <div className="w-px h-7 bg-slate-200 hidden sm:block" />
 
-          {/* Single Entity Details */}
+          {/* Single Entity & User Phone Details */}
           <div className="text-right hidden md:block">
-            <p className="text-xs font-semibold font-mono text-slate-700">+91 {company.phone}</p>
+            {currentUser?.phone &&
+              currentUser.phone.trim() !== '' &&
+              currentUser.phone.trim() !== '9999999999' && (
+                <p className="text-xs font-semibold font-mono text-slate-700">
+                  +91 {currentUser.phone.trim()}
+                </p>
+              )}
             <p className="text-[10px] text-slate-400 truncate max-w-[160px]">
               {company.trade_name || 'Agarwal NextGen Solutions'}
             </p>
@@ -1354,8 +1401,9 @@ export function App() {
 
                 {/* 2. NEW / EDIT INVOICE */}
                 {currentTab === 'new-invoice' && (
-                  <NewInvoice
-                    customers={activeCustomers}
+                  <Fragment key={editingInvoice?.id || 'new-invoice'}>
+                    <NewInvoice
+                      customers={activeCustomers}
                     products={activeProducts}
                     invoices={activeInvoices}
                     currentUser={currentUser}
@@ -1411,6 +1459,7 @@ export function App() {
                     editingInvoice={editingInvoice}
                     company={company}
                   />
+                  </Fragment>
                 )}
 
                 {/* 3. CURRENT CUSTOMERS DIRECTORY */}
@@ -1432,15 +1481,17 @@ export function App() {
 
                 {/* 4. ADD / EDIT CUSTOMER */}
                 {currentTab === 'add-customer' && (
-                  <AddCustomer
-                    onSaveCustomer={handleSaveCustomer}
-                    onCancel={() => {
-                      setEditingCustomer(null);
-                      setCurrentTab('current-customers');
-                    }}
-                    editingCustomer={editingCustomer}
-                    currentUser={currentUser}
-                  />
+                  <Fragment key={editingCustomer?.id || 'new-customer'}>
+                    <AddCustomer
+                      onSaveCustomer={handleSaveCustomer}
+                      onCancel={() => {
+                        setEditingCustomer(null);
+                        setCurrentTab('current-customers');
+                      }}
+                      editingCustomer={editingCustomer}
+                      currentUser={currentUser}
+                    />
+                  </Fragment>
                 )}
 
                 {/* 5. CURRENT PRODUCTS */}
@@ -1491,23 +1542,31 @@ export function App() {
 
                 {/* 8. NEW / EDIT PURCHASE BILL */}
                 {currentTab === 'new-purchase-bill' && (
-                  <NewPurchaseBill
-                    currentUser={currentUser}
-                    company={company}
-                    vendors={activeVendors}
-                    onSaveBill={handleSavePurchaseBill}
-                    onAddVendor={async (newVendor) => {
-                      const { active, deleted } = await upsertVendor(newVendor, company?.id);
-                      setActiveVendors(active);
-                      setDeletedVendors(deleted);
-                      return newVendor;
-                    }}
-                    onCancel={() => {
-                      setEditingPurchaseBill(null);
-                      setCurrentTab('purchase-bills-dashboard');
-                    }}
-                    editingBill={editingPurchaseBill}
-                  />
+                  <Fragment key={editingPurchaseBill?.id || 'new-purchase-bill'}>
+                    <NewPurchaseBill
+                      currentUser={currentUser}
+                      company={company}
+                      vendors={activeVendors}
+                      onSaveBill={handleSavePurchaseBill}
+                      onAddVendor={async (newVendor) => {
+                        const { active, deleted } = await upsertVendor(newVendor, company?.id);
+                        setActiveVendors(active);
+                        setDeletedVendors(deleted);
+                        const saved =
+                          active.find(
+                            (v) =>
+                              (v.gstin || '').trim().toUpperCase() ===
+                              (newVendor.gstin || '').trim().toUpperCase()
+                          ) || newVendor;
+                        return saved;
+                      }}
+                      onCancel={() => {
+                        setEditingPurchaseBill(null);
+                        setCurrentTab('purchase-bills-dashboard');
+                      }}
+                      editingBill={editingPurchaseBill}
+                    />
+                  </Fragment>
                 )}
 
                 {/* 8. CURRENT VENDORS */}
@@ -1529,15 +1588,17 @@ export function App() {
 
                 {/* 9. ADD / EDIT VENDOR */}
                 {currentTab === 'add-vendor' && (
-                  <AddVendor
-                    onSaveVendor={handleSaveVendor}
-                    onCancel={() => {
-                      setEditingVendor(null);
-                      setCurrentTab('current-vendors');
-                    }}
-                    editingVendor={editingVendor}
-                    currentUser={currentUser}
-                  />
+                  <Fragment key={editingVendor?.id || 'new-vendor'}>
+                    <AddVendor
+                      onSaveVendor={handleSaveVendor}
+                      onCancel={() => {
+                        setEditingVendor(null);
+                        setCurrentTab('current-vendors');
+                      }}
+                      editingVendor={editingVendor}
+                      currentUser={currentUser}
+                    />
+                  </Fragment>
                 )}
 
                 {/* 7. E-WAY BILL */}

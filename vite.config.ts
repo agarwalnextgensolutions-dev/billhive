@@ -3,11 +3,42 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { runGeminiExtraction } from './api/extract-bill';
+import { fetchInvoicePdfBinary } from './api/invoice-pdf';
 
 function localExtractBillApiPlugin(env: Record<string, string>): Plugin {
   return {
-    name: 'local-extract-bill-api',
+    name: 'local-billhive-api',
     configureServer(server) {
+      server.middlewares.use('/api/invoice-pdf', async (req, res, next) => {
+        if (req.method !== 'GET') return next();
+        try {
+          const reqUrl = new URL(req.url || '/', 'http://localhost');
+          const id = reqUrl.searchParams.get('id') || '';
+          const download = reqUrl.searchParams.get('download') === '1';
+          const supabaseUrl = env.SUPABASE_URL || env.VITE_SUPABASE_URL || '';
+          const supabaseKey = env.SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY || '';
+
+          const { buffer, filename } = await fetchInvoicePdfBinary({
+            id,
+            download,
+            supabaseUrl,
+            supabaseKey,
+          });
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/pdf');
+          res.setHeader(
+            'Content-Disposition',
+            `${download ? 'attachment' : 'inline'}; filename="${filename}"`
+          );
+          res.setHeader('Cache-Control', 'no-store');
+          res.end(buffer);
+        } catch (err: any) {
+          res.statusCode = 400;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ error: err?.message || 'Could not serve invoice PDF.' }));
+        }
+      });
+
       server.middlewares.use('/api/extract-bill', async (req, res, next) => {
         if (req.method !== 'POST') {
           return next();

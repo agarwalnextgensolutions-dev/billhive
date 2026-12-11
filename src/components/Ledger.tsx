@@ -20,6 +20,7 @@ import {
 } from '../utils/ledgerHelper';
 import { prepareUploadDataUri } from '../utils/fileHelper';
 import { formatDueDateLabel } from './DueDatePicker';
+import { DocumentViewerModal } from './DocumentViewerModal';
 import {
   ArrowDownUp,
   BookOpen,
@@ -1872,59 +1873,15 @@ export function Ledger({
           MODAL 3: PROOF DOCUMENT VIEWER
          ================================================================= */}
       {previewPaymentDoc && (previewPaymentDoc.file_data || previewPaymentDoc.file_name) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-3 sm:p-6">
-          <div className="bg-white rounded-2xl max-w-4xl w-full h-[85vh] flex flex-col shadow-2xl overflow-hidden">
-            <div className="px-5 py-3 border-b border-slate-200 flex items-center justify-between bg-slate-50">
-              <div className="flex items-center gap-2">
-                <FileText className="w-5 h-5 text-blue-600" />
-                <span className="font-bold text-sm text-slate-800 truncate">
-                  {previewPaymentDoc.file_name || 'Payment Proof'}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                {previewPaymentDoc.file_data && (
-                  <a
-                    href={previewPaymentDoc.file_data}
-                    download={previewPaymentDoc.file_name || 'payment_proof'}
-                    className="px-3 py-1 bg-blue-600 text-white text-xs font-bold rounded-lg hover:bg-blue-700"
-                  >
-                    Download
-                  </a>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setPreviewPaymentDoc(null)}
-                  className="p-1 text-slate-400 hover:text-slate-800 rounded-lg cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-
-            <div className="flex-1 bg-slate-100 overflow-auto p-4 flex items-center justify-center">
-              {isLoadingDoc ? (
-                <div className="text-center space-y-2">
-                  <div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto" />
-                  <p className="text-xs font-semibold text-slate-500">Loading proof document...</p>
-                </div>
-              ) : !previewPaymentDoc.file_data ? (
-                <p className="text-xs text-slate-500">Proof file could not be loaded.</p>
-              ) : previewPaymentDoc.file_type === 'application/pdf' ? (
-                <iframe
-                  src={previewPaymentDoc.file_data}
-                  className="w-full h-full rounded-xl border border-slate-300 bg-white"
-                  title="Payment Proof Document"
-                />
-              ) : (
-                <img
-                  src={previewPaymentDoc.file_data}
-                  alt={previewPaymentDoc.file_name || 'Proof'}
-                  className="max-w-full max-h-full object-contain rounded-xl shadow-lg"
-                />
-              )}
-            </div>
-          </div>
-        </div>
+        <DocumentViewerModal
+          title={previewPaymentDoc.file_name || 'Payment Proof'}
+          fileData={previewPaymentDoc.file_data}
+          fileType={previewPaymentDoc.file_type}
+          fileName={previewPaymentDoc.file_name || 'payment_proof'}
+          isLoading={isLoadingDoc}
+          accent="blue"
+          onClose={() => setPreviewPaymentDoc(null)}
+        />
       )}
     </div>
   );
