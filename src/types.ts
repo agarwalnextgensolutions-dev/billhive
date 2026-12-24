@@ -325,6 +325,19 @@ export type SidebarTab =
   | 'informal-purchase-ledger'
   | 'informal-purchase-bills-dashboard'
   | 'new-informal-purchase-bill'
+  // Expense Module (Fixed & Variable)
+  | 'expense-salary-records'
+  | 'expense-salary-members'
+  | 'expense-rent-records'
+  | 'expense-rent-properties'
+  | 'expense-labour-ledger'
+  | 'expense-labour-dashboard'
+  | 'expense-transport-ledger'
+  | 'expense-transport-dashboard'
+  | 'expense-electricity-ledger'
+  | 'expense-electricity-dashboard'
+  | 'expense-others-ledger'
+  | 'expense-others-dashboard'
   // Compliance & Settings
   | 'eway-bill'
   | 'company-details';
@@ -367,6 +380,13 @@ export interface UserAccesses {
   informalSellInvoicing: ModulePermissions;
   informalPurchaseLedger: ModulePermissions;
   informalPurchaseBilling: ModulePermissions;
+  // Expense Module Access Controls
+  expenseSalary: ModulePermissions;
+  expenseRent: ModulePermissions;
+  expenseLabour: ModulePermissions;
+  expenseTransportation: ModulePermissions;
+  expenseElectricity: ModulePermissions;
+  expenseOthers: ModulePermissions;
 }
 
 export interface AppUser {
@@ -440,5 +460,196 @@ export interface CompanyDetailsData {
   website?: string;
   addresses: CompanyAddress[];
   bankDetails: BankDetails;
+}
+
+// =========================================================================
+// EXPENSE MODULE TYPES (FIXED: SALARY & RENT | VARIABLE: LABOUR, TRANSPORT, ELECTRICITY, OTHERS)
+// =========================================================================
+
+export type ExpensePaymentStatus = 'Paid' | 'Pending';
+export type PropertySizeUnit = 'Sq. Ft.' | 'Sq. Yards' | 'Sq. Mtrs' | 'Acres';
+
+export interface ExpenseProperty {
+  id: string;
+  companyId?: string;
+  propertyId: string; // e.g. PROP001 (auto-increment, editable)
+  name: string;
+  address: string;
+  doi: string; // Date of Inception YYYY-MM-DD
+  sizeValue: number;
+  sizeUnit: PropertySizeUnit;
+  monthlyRent: number;
+  rentDueDay?: number; // 1..28
+  landlordName?: string;
+  landlordPhone?: string;
+  securityDeposit?: number;
+  agreement_data?: string;
+  agreement_name?: string;
+  agreement_type?: string;
+  notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  _deleted?: SoftDeleteMeta;
+}
+
+export interface TeamMember {
+  id: string;
+  companyId?: string;
+  employeeId: string; // e.g. ANGS001 (auto-increment, editable)
+  name: string;
+  phone: string;
+  email?: string;
+  gender: string;
+  age: number;
+  address: string;
+  pan?: string;
+  position: string;
+  dateOfJoining: string; // YYYY-MM-DD
+  salary: number; // Monthly base salary
+  propertyId: string; // Links to ExpenseProperty.id
+  propertyCode?: string; // Snapshot display e.g. PROP001
+  propertyName?: string; // Snapshot display
+  createdAt?: string;
+  updatedAt?: string;
+  _deleted?: SoftDeleteMeta;
+}
+
+export interface MonthlyAdjustment {
+  id: string;
+  type: 'add' | 'deduct';
+  amount: number;
+  rationale: string;
+  createdAt?: string;
+}
+
+export interface SalaryMonthlyRecord {
+  id: string;
+  companyId?: string;
+  memberId: string;
+  employeeId: string;
+  employeeName: string;
+  position: string;
+  propertyId: string;
+  propertyCode?: string;
+  propertyName?: string;
+  monthKey: string; // YYYY-MM
+  baseSalary: number;
+  proratedBase: number;
+  isProRata: boolean;
+  workedDays: number;
+  totalDaysInMonth: number;
+  adjustments: MonthlyAdjustment[];
+  netAmount: number;
+  paymentStatus: ExpensePaymentStatus;
+  paymentDate?: string;
+  paymentMode?: string;
+  notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  _deleted?: SoftDeleteMeta;
+}
+
+export interface RentMonthlyRecord {
+  id: string;
+  companyId?: string;
+  propertyRecordId: string; // Links to ExpenseProperty.id
+  propertyId: string; // Code e.g. PROP001
+  propertyName: string;
+  monthKey: string; // YYYY-MM
+  baseRent: number;
+  proratedBase: number;
+  isProRata: boolean;
+  activeDays: number;
+  totalDaysInMonth: number;
+  adjustments: MonthlyAdjustment[];
+  netAmount: number;
+  paymentStatus: ExpensePaymentStatus;
+  paymentDate?: string;
+  paymentMode?: string;
+  notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  _deleted?: SoftDeleteMeta;
+}
+
+export type VariableExpenseCategory = 'labour' | 'transportation' | 'electricity' | 'others';
+export type TransportType = 'Purchase' | 'Internal' | 'Delivery';
+
+export interface LabourLineItem {
+  id: string;
+  labourName: string;
+  productName: string;
+  productId?: string;
+  quantity: number;
+  unit: string;
+  rate: number;
+  total: number;
+}
+
+export interface TransportLineItem {
+  id: string;
+  transportationType: TransportType;
+  fromLocation: string;
+  toLocation: string;
+  quantity: number;
+  unit: string;
+  rate: number;
+  total: number;
+}
+
+export interface ElectricityLineItem {
+  id: string;
+  propertyRecordId: string;
+  propertyId: string;
+  propertyName: string;
+  amount: number;
+}
+
+export interface OtherExpenseLineItem {
+  id: string;
+  description: string;
+  amount: number;
+}
+
+export type VariableExpenseLineItem =
+  | LabourLineItem
+  | TransportLineItem
+  | ElectricityLineItem
+  | OtherExpenseLineItem;
+
+export interface VariableExpenseEntry {
+  id: string;
+  companyId?: string;
+  category: VariableExpenseCategory;
+  date: string; // YYYY-MM-DD
+  remark?: string;
+  paymentStatus: ExpensePaymentStatus;
+  items: VariableExpenseLineItem[];
+  totalAmount: number;
+  file_data?: string;
+  file_name?: string;
+  file_type?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  _deleted?: SoftDeleteMeta;
+}
+
+export interface ExpensePayment {
+  id: string;
+  companyId?: string;
+  category: VariableExpenseCategory;
+  groupKey: string; // YYYY-MM for labour/transport/others; Property ID for electricity
+  groupLabel: string;
+  amount: number;
+  paymentDate: string;
+  paymentMode?: string;
+  notes?: string;
+  proofIds: PaymentProofId[];
+  file_data?: string;
+  file_name?: string;
+  file_type?: string;
+  autoEntryId?: string; // If auto-created when saving a Paid entry
+  createdAt?: string;
+  _deleted?: SoftDeleteMeta;
 }
 

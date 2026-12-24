@@ -10,6 +10,15 @@ import {
   PurchaseBill,
   InformalInvoice,
   InformalPurchaseBill,
+  ExpenseProperty,
+  TeamMember,
+  SalaryMonthlyRecord,
+  RentMonthlyRecord,
+  VariableExpenseCategory,
+  VariableExpenseEntry,
+  ExpensePayment,
+  ExpensePaymentStatus,
+  MonthlyAdjustment,
   CompanyDetailsData,
   AppUser,
 } from './types';
@@ -32,6 +41,10 @@ import { AddVendor } from './components/AddVendor';
 import { InformalSellLedger, InformalPurchaseLedger } from './components/InformalLedgers';
 import { InformalSellDashboard, InformalPurchaseDashboard } from './components/InformalDashboard';
 import { InformalSellInvoiceForm, InformalPurchaseBillForm } from './components/InformalDocForm';
+import { ExpenseSalaryMembers, ExpenseSalaryRecords } from './components/ExpenseFixedSalary';
+import { ExpenseRentProperties, ExpenseRentRecords } from './components/ExpenseFixedRent';
+import { ExpenseVariableDashboard } from './components/ExpenseVariableDashboard';
+import { ExpenseVariableLedger } from './components/ExpenseVariableLedger';
 import { HiveIcon } from './components/HiveIcon';
 import { supabase } from './utils/supabaseClient';
 import { Menu, ShieldAlert } from 'lucide-react';
@@ -138,6 +151,53 @@ import {
   permanentDeleteInformalVendorPayment,
   computeInformalBillStatusUpdates,
 } from './utils/informalLedgerHelper';
+import {
+  SYSTEM_EXP_PROPERTIES_ROW,
+  SYSTEM_EXP_MEMBERS_ROW,
+  SYSTEM_EXP_SALARY_RECORDS_ROW,
+  SYSTEM_EXP_RENT_RECORDS_ROW,
+  EXP_PROP_FILE_PREFIX,
+  getCachedProperties,
+  hydratePropertiesFromRow,
+  loadPropertiesFromDB,
+  upsertProperty,
+  softDeleteProperty,
+  restoreProperty,
+  permanentDeleteProperty,
+  getCachedTeamMembers,
+  hydrateTeamMembersFromRow,
+  loadTeamMembersFromDB,
+  upsertTeamMember,
+  softDeleteTeamMember,
+  restoreTeamMember,
+  permanentDeleteTeamMember,
+  getCachedSalaryRecords,
+  hydrateSalaryRecordsFromRow,
+  loadSalaryRecordsFromDB,
+  saveSalaryRecordsToDB,
+  upsertSalaryRecord,
+  softDeleteSalaryRecord,
+  restoreSalaryRecord,
+  permanentDeleteSalaryRecord,
+  getCachedRentRecords,
+  hydrateRentRecordsFromRow,
+  loadRentRecordsFromDB,
+  saveRentRecordsToDB,
+  upsertRentRecord,
+  softDeleteRentRecord,
+  restoreRentRecord,
+  permanentDeleteRentRecord,
+  computeMissingSalaryRecords,
+  computeMissingRentRecords,
+} from './utils/expenseFixedHelper';
+import {
+  SYSTEM_EXP_VAR_ROWS,
+  SYSTEM_EXP_VAR_PAY_ROWS,
+  variableEntryStores,
+  variablePaymentStores,
+  computeVariableExpenseLedgers,
+  buildAutoPaymentsForVariableEntry,
+} from './utils/expenseVariableHelper';
 
 export function App() {
   // Current user session & entity state
@@ -170,6 +230,33 @@ export function App() {
   const [deletedInformalCustomerPayments, setDeletedInformalCustomerPayments] = useState<CustomerPayment[]>([]);
   const [activeInformalVendorPayments, setActiveInformalVendorPayments] = useState<VendorPayment[]>([]);
   const [deletedInformalVendorPayments, setDeletedInformalVendorPayments] = useState<VendorPayment[]>([]);
+
+  // Expense Module States (Fixed + Variable)
+  const [activeExpProperties, setActiveExpProperties] = useState<ExpenseProperty[]>([]);
+  const [deletedExpProperties, setDeletedExpProperties] = useState<ExpenseProperty[]>([]);
+  const [activeTeamMembers, setActiveTeamMembers] = useState<TeamMember[]>([]);
+  const [deletedTeamMembers, setDeletedTeamMembers] = useState<TeamMember[]>([]);
+  const [activeSalaryRecords, setActiveSalaryRecords] = useState<SalaryMonthlyRecord[]>([]);
+  const [deletedSalaryRecords, setDeletedSalaryRecords] = useState<SalaryMonthlyRecord[]>([]);
+  const [activeRentRecords, setActiveRentRecords] = useState<RentMonthlyRecord[]>([]);
+  const [deletedRentRecords, setDeletedRentRecords] = useState<RentMonthlyRecord[]>([]);
+
+  const emptyVarEntries = (): Record<VariableExpenseCategory, VariableExpenseEntry[]> => ({
+    labour: [],
+    transportation: [],
+    electricity: [],
+    others: [],
+  });
+  const emptyVarPayments = (): Record<VariableExpenseCategory, ExpensePayment[]> => ({
+    labour: [],
+    transportation: [],
+    electricity: [],
+    others: [],
+  });
+  const [activeVarEntries, setActiveVarEntries] = useState(emptyVarEntries);
+  const [deletedVarEntries, setDeletedVarEntries] = useState(emptyVarEntries);
+  const [activeVarPayments, setActiveVarPayments] = useState(emptyVarPayments);
+  const [deletedVarPayments, setDeletedVarPayments] = useState(emptyVarPayments);
   const [users, setUsers] = useState<AppUser[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -312,6 +399,39 @@ export function App() {
     ) {
       if (canUserView(currentUser, 'informalPurchaseLedger')) setCurrentTab('informal-purchase-ledger');
       else if (canUserView(currentUser, 'invoicing')) setCurrentTab('invoicing-dashboard');
+    } else if (
+      (currentTab === 'expense-salary-records' || currentTab === 'expense-salary-members') &&
+      !canUserView(currentUser, 'expenseSalary')
+    ) {
+      if (canUserView(currentUser, 'expenseRent')) setCurrentTab('expense-rent-records');
+      else if (canUserView(currentUser, 'invoicing')) setCurrentTab('invoicing-dashboard');
+    } else if (
+      (currentTab === 'expense-rent-records' || currentTab === 'expense-rent-properties') &&
+      !canUserView(currentUser, 'expenseRent')
+    ) {
+      if (canUserView(currentUser, 'expenseSalary')) setCurrentTab('expense-salary-records');
+      else if (canUserView(currentUser, 'invoicing')) setCurrentTab('invoicing-dashboard');
+    } else if (
+      (currentTab === 'expense-labour-ledger' || currentTab === 'expense-labour-dashboard') &&
+      !canUserView(currentUser, 'expenseLabour')
+    ) {
+      if (canUserView(currentUser, 'invoicing')) setCurrentTab('invoicing-dashboard');
+    } else if (
+      (currentTab === 'expense-transport-ledger' || currentTab === 'expense-transport-dashboard') &&
+      !canUserView(currentUser, 'expenseTransportation')
+    ) {
+      if (canUserView(currentUser, 'invoicing')) setCurrentTab('invoicing-dashboard');
+    } else if (
+      (currentTab === 'expense-electricity-ledger' ||
+        currentTab === 'expense-electricity-dashboard') &&
+      !canUserView(currentUser, 'expenseElectricity')
+    ) {
+      if (canUserView(currentUser, 'invoicing')) setCurrentTab('invoicing-dashboard');
+    } else if (
+      (currentTab === 'expense-others-ledger' || currentTab === 'expense-others-dashboard') &&
+      !canUserView(currentUser, 'expenseOthers')
+    ) {
+      if (canUserView(currentUser, 'invoicing')) setCurrentTab('invoicing-dashboard');
     } else if (currentTab === 'eway-bill' && !canUserView(currentUser, 'ewayBill')) {
       if (canUserView(currentUser, 'invoicing')) setCurrentTab('invoicing-dashboard');
     } else if (currentTab === 'company-details' && !canUserView(currentUser, 'companyDetails')) {
@@ -340,6 +460,18 @@ export function App() {
       setDeletedInformalCustomerPayments([]);
       setActiveInformalVendorPayments([]);
       setDeletedInformalVendorPayments([]);
+      setActiveExpProperties([]);
+      setDeletedExpProperties([]);
+      setActiveTeamMembers([]);
+      setDeletedTeamMembers([]);
+      setActiveSalaryRecords([]);
+      setDeletedSalaryRecords([]);
+      setActiveRentRecords([]);
+      setDeletedRentRecords([]);
+      setActiveVarEntries({ labour: [], transportation: [], electricity: [], others: [] });
+      setDeletedVarEntries({ labour: [], transportation: [], electricity: [], others: [] });
+      setActiveVarPayments({ labour: [], transportation: [], electricity: [], others: [] });
+      setDeletedVarPayments({ labour: [], transportation: [], electricity: [], others: [] });
       setActiveInvoices([]);
       setDeletedInvoices([]);
       setActiveProducts([]);
@@ -405,6 +537,38 @@ export function App() {
         setActiveInformalVendorPayments(cachedInfVendPay.active);
         setDeletedInformalVendorPayments(cachedInfVendPay.deleted);
       }
+      const cachedProps = getCachedProperties();
+      if (cachedProps) {
+        setActiveExpProperties(cachedProps.active);
+        setDeletedExpProperties(cachedProps.deleted);
+      }
+      const cachedMembers = getCachedTeamMembers();
+      if (cachedMembers) {
+        setActiveTeamMembers(cachedMembers.active);
+        setDeletedTeamMembers(cachedMembers.deleted);
+      }
+      const cachedSal = getCachedSalaryRecords();
+      if (cachedSal) {
+        setActiveSalaryRecords(cachedSal.active);
+        setDeletedSalaryRecords(cachedSal.deleted);
+      }
+      const cachedRent = getCachedRentRecords();
+      if (cachedRent) {
+        setActiveRentRecords(cachedRent.active);
+        setDeletedRentRecords(cachedRent.deleted);
+      }
+      for (const cat of ['labour', 'transportation', 'electricity', 'others'] as VariableExpenseCategory[]) {
+        const ce = variableEntryStores[cat].getCached();
+        if (ce) {
+          setActiveVarEntries((prev) => ({ ...prev, [cat]: ce.active }));
+          setDeletedVarEntries((prev) => ({ ...prev, [cat]: ce.deleted }));
+        }
+        const cp = variablePaymentStores[cat].getCached();
+        if (cp) {
+          setActiveVarPayments((prev) => ({ ...prev, [cat]: cp.active }));
+          setDeletedVarPayments((prev) => ({ ...prev, [cat]: cp.deleted }));
+        }
+      }
       const cachedUsers = getCachedUsers();
       if (cachedUsers) {
         setUsers(cachedUsers);
@@ -432,6 +596,8 @@ export function App() {
             .not('company_name', 'like', `${INF_BILL_FILE_ROW_PREFIX}%`)
             .not('company_name', 'like', `${INF_CUST_PAY_FILE_PREFIX}%`)
             .not('company_name', 'like', `${INF_VEND_PAY_FILE_PREFIX}%`)
+            .not('company_name', 'like', '__SYSTEM_EXP_FILE__%')
+            .not('company_name', 'like', '__SYSTEM_EXP_PAYFILE__%')
             .order('created_at', { ascending: false }),
           supabase
             .from('products')
@@ -462,6 +628,14 @@ export function App() {
         const informalBillsRow = allCustomerRows.find((r: any) => r.company_name === SYSTEM_INFORMAL_BILLS_ROW);
         const infCustPayRow = allCustomerRows.find((r: any) => r.company_name === SYSTEM_INF_CUST_PAYMENTS_ROW);
         const infVendPayRow = allCustomerRows.find((r: any) => r.company_name === SYSTEM_INF_VEND_PAYMENTS_ROW);
+        const expPropsRow = allCustomerRows.find((r: any) => r.company_name === SYSTEM_EXP_PROPERTIES_ROW);
+        const expMembersRow = allCustomerRows.find((r: any) => r.company_name === SYSTEM_EXP_MEMBERS_ROW);
+        const expSalRow = allCustomerRows.find((r: any) => r.company_name === SYSTEM_EXP_SALARY_RECORDS_ROW);
+        const expRentRow = allCustomerRows.find((r: any) => r.company_name === SYSTEM_EXP_RENT_RECORDS_ROW);
+        const varSystemNames = new Set([
+          ...Object.values(SYSTEM_EXP_VAR_ROWS),
+          ...Object.values(SYSTEM_EXP_VAR_PAY_ROWS),
+        ]);
         const regularCustomers = allCustomerRows.filter(
           (r: any) =>
             r.company_name !== '__SYSTEM_USERS__' &&
@@ -472,7 +646,12 @@ export function App() {
             r.company_name !== SYSTEM_INFORMAL_INVOICES_ROW &&
             r.company_name !== SYSTEM_INFORMAL_BILLS_ROW &&
             r.company_name !== SYSTEM_INF_CUST_PAYMENTS_ROW &&
-            r.company_name !== SYSTEM_INF_VEND_PAYMENTS_ROW
+            r.company_name !== SYSTEM_INF_VEND_PAYMENTS_ROW &&
+            r.company_name !== SYSTEM_EXP_PROPERTIES_ROW &&
+            r.company_name !== SYSTEM_EXP_MEMBERS_ROW &&
+            r.company_name !== SYSTEM_EXP_SALARY_RECORDS_ROW &&
+            r.company_name !== SYSTEM_EXP_RENT_RECORDS_ROW &&
+            !varSystemNames.has(r.company_name)
         );
 
         const mappedCustomers: Customer[] = regularCustomers.map((c: any) => ({
@@ -680,8 +859,124 @@ export function App() {
           );
         }
 
+        // Fixed Expense hydration + Monthly Auto-Sync
+        let loadedProps: ExpenseProperty[] = [];
+        let loadedMembers: TeamMember[] = [];
+        let loadedSalAll: SalaryMonthlyRecord[] = [];
+        let loadedRentAll: RentMonthlyRecord[] = [];
+
+        if (expPropsRow) {
+          const res = hydratePropertiesFromRow(expPropsRow, company.id);
+          loadedProps = res.active;
+          setActiveExpProperties(res.active);
+          setDeletedExpProperties(res.deleted);
+        } else {
+          initTasks.push(
+            loadPropertiesFromDB(company.id).then((res) => {
+              loadedProps = res.active;
+              setActiveExpProperties(res.active);
+              setDeletedExpProperties(res.deleted);
+            })
+          );
+        }
+
+        if (expMembersRow) {
+          const res = hydrateTeamMembersFromRow(expMembersRow, company.id);
+          loadedMembers = res.active;
+          setActiveTeamMembers(res.active);
+          setDeletedTeamMembers(res.deleted);
+        } else {
+          initTasks.push(
+            loadTeamMembersFromDB(company.id).then((res) => {
+              loadedMembers = res.active;
+              setActiveTeamMembers(res.active);
+              setDeletedTeamMembers(res.deleted);
+            })
+          );
+        }
+
+        if (expSalRow) {
+          const res = hydrateSalaryRecordsFromRow(expSalRow, company.id);
+          loadedSalAll = res.all;
+          setActiveSalaryRecords(res.active);
+          setDeletedSalaryRecords(res.deleted);
+        } else {
+          initTasks.push(
+            loadSalaryRecordsFromDB(company.id).then((res) => {
+              loadedSalAll = res.all;
+              setActiveSalaryRecords(res.active);
+              setDeletedSalaryRecords(res.deleted);
+            })
+          );
+        }
+
+        if (expRentRow) {
+          const res = hydrateRentRecordsFromRow(expRentRow, company.id);
+          loadedRentAll = res.all;
+          setActiveRentRecords(res.active);
+          setDeletedRentRecords(res.deleted);
+        } else {
+          initTasks.push(
+            loadRentRecordsFromDB(company.id).then((res) => {
+              loadedRentAll = res.all;
+              setActiveRentRecords(res.active);
+              setDeletedRentRecords(res.deleted);
+            })
+          );
+        }
+
+        for (const cat of ['labour', 'transportation', 'electricity', 'others'] as VariableExpenseCategory[]) {
+          const eRow = allCustomerRows.find((r: any) => r.company_name === SYSTEM_EXP_VAR_ROWS[cat]);
+          if (eRow) {
+            const res = variableEntryStores[cat].hydrateFromRow(eRow, company.id);
+            setActiveVarEntries((prev) => ({ ...prev, [cat]: res.active }));
+            setDeletedVarEntries((prev) => ({ ...prev, [cat]: res.deleted }));
+          } else {
+            initTasks.push(
+              variableEntryStores[cat].loadFromDB(company.id).then((res) => {
+                setActiveVarEntries((prev) => ({ ...prev, [cat]: res.active }));
+                setDeletedVarEntries((prev) => ({ ...prev, [cat]: res.deleted }));
+              })
+            );
+          }
+
+          const pRow = allCustomerRows.find((r: any) => r.company_name === SYSTEM_EXP_VAR_PAY_ROWS[cat]);
+          if (pRow) {
+            const res = variablePaymentStores[cat].hydrateFromRow(pRow, company.id);
+            setActiveVarPayments((prev) => ({ ...prev, [cat]: res.active }));
+            setDeletedVarPayments((prev) => ({ ...prev, [cat]: res.deleted }));
+          } else {
+            initTasks.push(
+              variablePaymentStores[cat].loadFromDB(company.id).then((res) => {
+                setActiveVarPayments((prev) => ({ ...prev, [cat]: res.active }));
+                setDeletedVarPayments((prev) => ({ ...prev, [cat]: res.deleted }));
+              })
+            );
+          }
+        }
+
         if (initTasks.length > 0) {
           await Promise.all(initTasks);
+        }
+
+        // Auto-materialize missing monthly Salary & Rent records up to current month
+        const missingSalaries = computeMissingSalaryRecords(
+          loadedMembers,
+          loadedSalAll,
+          loadedProps,
+          company.id
+        );
+        if (missingSalaries.length > 0) {
+          const mergedSal = [...loadedSalAll, ...missingSalaries];
+          await saveSalaryRecordsToDB(mergedSal, company.id);
+          setActiveSalaryRecords(mergedSal.filter((r) => !r._deleted?.isDeleted));
+        }
+
+        const missingRents = computeMissingRentRecords(loadedProps, loadedRentAll, company.id);
+        if (missingRents.length > 0) {
+          const mergedRent = [...loadedRentAll, ...missingRents];
+          await saveRentRecordsToDB(mergedRent, company.id);
+          setActiveRentRecords(mergedRent.filter((r) => !r._deleted?.isDeleted));
         }
       } catch (err: any) {
         console.error('Error fetching database tables:', err.message);
@@ -1571,6 +1866,373 @@ export function App() {
     }
   };
 
+  // =========================================================================
+  // EXPENSE MODULE HANDLERS (FIXED SALARY/RENT + VARIABLE)
+  // =========================================================================
+
+  const syncFixedMonthlySchedules = async (
+    nextMembers: TeamMember[],
+    nextProps: ExpenseProperty[],
+    companyId: string
+  ) => {
+    const salAll = [...activeSalaryRecords, ...deletedSalaryRecords];
+    const missingSal = computeMissingSalaryRecords(nextMembers, salAll, nextProps, companyId);
+    if (missingSal.length > 0) {
+      const merged = [...salAll, ...missingSal];
+      await saveSalaryRecordsToDB(merged, companyId);
+      setActiveSalaryRecords(merged.filter((r) => !r._deleted?.isDeleted));
+      setDeletedSalaryRecords(merged.filter((r) => !!r._deleted?.isDeleted));
+    }
+
+    const rentAll = [...activeRentRecords, ...deletedRentRecords];
+    const missingRent = computeMissingRentRecords(nextProps, rentAll, companyId);
+    if (missingRent.length > 0) {
+      const mergedRent = [...rentAll, ...missingRent];
+      await saveRentRecordsToDB(mergedRent, companyId);
+      setActiveRentRecords(mergedRent.filter((r) => !r._deleted?.isDeleted));
+      setDeletedRentRecords(mergedRent.filter((r) => !!r._deleted?.isDeleted));
+    }
+  };
+
+  const handleSaveProperty = async (prop: ExpenseProperty) => {
+    if (!company) return;
+    const { active, deleted } = await upsertProperty(prop, company.id);
+    setActiveExpProperties(active);
+    setDeletedExpProperties(deleted);
+    await syncFixedMonthlySchedules(activeTeamMembers, active, company.id);
+  };
+
+  const handleDeleteProperty = async (id: string) => {
+    if (!confirm('Delete this property?')) return;
+    if (!company) return;
+    const { active, deleted } = await softDeleteProperty(
+      id,
+      company.id,
+      currentUser?.name || currentUser?.username || 'User'
+    );
+    setActiveExpProperties(active);
+    setDeletedExpProperties(deleted);
+  };
+
+  const handleRestoreProperty = async (id: string) => {
+    if (!company) return;
+    const { active, deleted } = await restoreProperty(id, company.id);
+    setActiveExpProperties(active);
+    setDeletedExpProperties(deleted);
+    await syncFixedMonthlySchedules(activeTeamMembers, active, company.id);
+  };
+
+  const handlePermanentDeleteProperty = async (id: string) => {
+    if (!confirm('Permanently erase this property?')) return;
+    if (!company) return;
+    const { active, deleted } = await permanentDeleteProperty(id, company.id);
+    setActiveExpProperties(active);
+    setDeletedExpProperties(deleted);
+  };
+
+  const handleSaveTeamMember = async (member: TeamMember) => {
+    if (!company) return;
+    const { active, deleted } = await upsertTeamMember(member, company.id);
+    setActiveTeamMembers(active);
+    setDeletedTeamMembers(deleted);
+    await syncFixedMonthlySchedules(active, activeExpProperties, company.id);
+  };
+
+  const handleDeleteTeamMember = async (id: string) => {
+    if (!confirm('Remove this team member to Deleted Items?')) return;
+    if (!company) return;
+    const { active, deleted } = await softDeleteTeamMember(
+      id,
+      company.id,
+      currentUser?.name || currentUser?.username || 'User'
+    );
+    setActiveTeamMembers(active);
+    setDeletedTeamMembers(deleted);
+  };
+
+  const handleRestoreTeamMember = async (id: string) => {
+    if (!company) return;
+    const { active, deleted } = await restoreTeamMember(id, company.id);
+    setActiveTeamMembers(active);
+    setDeletedTeamMembers(deleted);
+    await syncFixedMonthlySchedules(active, activeExpProperties, company.id);
+  };
+
+  const handlePermanentDeleteTeamMember = async (id: string) => {
+    if (!confirm('Permanently erase this team member?')) return;
+    if (!company) return;
+    const { active, deleted } = await permanentDeleteTeamMember(id, company.id);
+    setActiveTeamMembers(active);
+    setDeletedTeamMembers(deleted);
+  };
+
+  const handleUpdateSalaryRecord = async (
+    rec: SalaryMonthlyRecord,
+    updates: {
+      adjustments: MonthlyAdjustment[];
+      netAmount: number;
+      paymentStatus: ExpensePaymentStatus;
+      paymentDate?: string;
+      paymentMode?: string;
+      notes?: string;
+    }
+  ) => {
+    if (!company) return;
+    const { active, deleted } = await upsertSalaryRecord({ ...rec, ...updates }, company.id);
+    setActiveSalaryRecords(active);
+    setDeletedSalaryRecords(deleted);
+  };
+
+  const handleDeleteSalaryRecord = async (id: string) => {
+    if (!confirm('Delete this monthly salary record?')) return;
+    if (!company) return;
+    const { active, deleted } = await softDeleteSalaryRecord(
+      id,
+      company.id,
+      currentUser?.name || currentUser?.username || 'User'
+    );
+    setActiveSalaryRecords(active);
+    setDeletedSalaryRecords(deleted);
+  };
+
+  const handleRestoreSalaryRecord = async (id: string) => {
+    if (!company) return;
+    const { active, deleted } = await restoreSalaryRecord(id, company.id);
+    setActiveSalaryRecords(active);
+    setDeletedSalaryRecords(deleted);
+  };
+
+  const handlePermanentDeleteSalaryRecord = async (id: string) => {
+    if (!confirm('Permanently erase this salary record?')) return;
+    if (!company) return;
+    const { active, deleted } = await permanentDeleteSalaryRecord(id, company.id);
+    setActiveSalaryRecords(active);
+    setDeletedSalaryRecords(deleted);
+  };
+
+  const handleUpdateRentRecord = async (
+    rec: RentMonthlyRecord,
+    updates: {
+      adjustments: MonthlyAdjustment[];
+      netAmount: number;
+      paymentStatus: ExpensePaymentStatus;
+      paymentDate?: string;
+      paymentMode?: string;
+      notes?: string;
+    }
+  ) => {
+    if (!company) return;
+    const { active, deleted } = await upsertRentRecord({ ...rec, ...updates }, company.id);
+    setActiveRentRecords(active);
+    setDeletedRentRecords(deleted);
+  };
+
+  const handleDeleteRentRecord = async (id: string) => {
+    if (!confirm('Delete this monthly rent record?')) return;
+    if (!company) return;
+    const { active, deleted } = await softDeleteRentRecord(
+      id,
+      company.id,
+      currentUser?.name || currentUser?.username || 'User'
+    );
+    setActiveRentRecords(active);
+    setDeletedRentRecords(deleted);
+  };
+
+  const handleRestoreRentRecord = async (id: string) => {
+    if (!company) return;
+    const { active, deleted } = await restoreRentRecord(id, company.id);
+    setActiveRentRecords(active);
+    setDeletedRentRecords(deleted);
+  };
+
+  const handlePermanentDeleteRentRecord = async (id: string) => {
+    if (!confirm('Permanently erase this rent record?')) return;
+    if (!company) return;
+    const { active, deleted } = await permanentDeleteRentRecord(id, company.id);
+    setActiveRentRecords(active);
+    setDeletedRentRecords(deleted);
+  };
+
+  // Variable Expenses + Auto Payment & FIFO Ledger Reconciliation
+  const reconcileAndPersistVariableEntries = async (
+    category: VariableExpenseCategory,
+    nextActiveEntries: VariableExpenseEntry[],
+    nextDeletedEntries: VariableExpenseEntry[],
+    nextActivePayments: ExpensePayment[]
+  ) => {
+    if (!company) return nextActiveEntries;
+    const { entryStatusUpdates } = computeVariableExpenseLedgers(
+      category,
+      nextActiveEntries,
+      nextActivePayments,
+      activeExpProperties
+    );
+    if (entryStatusUpdates.length === 0) return nextActiveEntries;
+
+    const statusById = new Map(entryStatusUpdates.map((u) => [u.id, u.nextStatus]));
+    const updatedActive = nextActiveEntries.map((e) => {
+      const nextStatus = statusById.get(e.id);
+      return nextStatus ? { ...e, paymentStatus: nextStatus } : e;
+    });
+    setActiveVarEntries((prev) => ({ ...prev, [category]: updatedActive }));
+    try {
+      await variableEntryStores[category].saveToDB(
+        [...updatedActive, ...nextDeletedEntries],
+        company.id
+      );
+    } catch (err: any) {
+      console.warn(`Could not persist ${category} status reconciliation:`, err.message);
+    }
+    return updatedActive;
+  };
+
+  const handleSaveVariableEntry = async (
+    category: VariableExpenseCategory,
+    entry: VariableExpenseEntry
+  ) => {
+    if (!company) return;
+    const { active, deleted } = await variableEntryStores[category].upsert(entry, company.id);
+    const savedEntry =
+      active.find((e) => e.id === entry.id || (entry.id.startsWith('new-') && e.date === entry.date && e.totalAmount === entry.totalAmount)) ||
+      active[0];
+
+    setActiveVarEntries((prev) => ({ ...prev, [category]: active }));
+    setDeletedVarEntries((prev) => ({ ...prev, [category]: deleted }));
+
+    // Sync automatic payment record(s) when saved as Paid (and clean up stale auto-payments on edits)
+    const entryIdForPay = savedEntry?.id || entry.id;
+    const existingAllPays = [...activeVarPayments[category], ...deletedVarPayments[category]];
+    const filteredPays = existingAllPays.filter((p) => p.autoEntryId !== entryIdForPay);
+    const autoPays = savedEntry
+      ? buildAutoPaymentsForVariableEntry(savedEntry, activeExpProperties, company.id)
+      : [];
+    const nextAllPays = [...autoPays, ...filteredPays];
+    await variablePaymentStores[category].saveToDB(nextAllPays, company.id);
+    const nextActivePays = nextAllPays.filter((p) => !p._deleted?.isDeleted);
+    const nextDeletedPays = nextAllPays.filter((p) => !!p._deleted?.isDeleted);
+    setActiveVarPayments((prev) => ({ ...prev, [category]: nextActivePays }));
+    setDeletedVarPayments((prev) => ({ ...prev, [category]: nextDeletedPays }));
+
+    await reconcileAndPersistVariableEntries(category, active, deleted, nextActivePays);
+  };
+
+  const handleDeleteVariableEntry = async (category: VariableExpenseCategory, id: string) => {
+    if (!confirm('Delete this expense entry?')) return;
+    if (!company) return;
+    const { active, deleted } = await variableEntryStores[category].softDelete(
+      id,
+      company.id,
+      currentUser?.name || currentUser?.username || 'User'
+    );
+    setActiveVarEntries((prev) => ({ ...prev, [category]: active }));
+    setDeletedVarEntries((prev) => ({ ...prev, [category]: deleted }));
+
+    // Also remove auto-logged payment linked exclusively to this deleted entry so Ledger balances stay accurate
+    const existingAllPays = [...activeVarPayments[category], ...deletedVarPayments[category]];
+    const nextAllPays = existingAllPays.filter((p) => p.autoEntryId !== id);
+    await variablePaymentStores[category].saveToDB(nextAllPays, company.id);
+    const nextActivePays = nextAllPays.filter((p) => !p._deleted?.isDeleted);
+    setActiveVarPayments((prev) => ({ ...prev, [category]: nextActivePays }));
+    setDeletedVarPayments((prev) => ({
+      ...prev,
+      [category]: nextAllPays.filter((p) => !!p._deleted?.isDeleted),
+    }));
+
+    await reconcileAndPersistVariableEntries(category, active, deleted, nextActivePays);
+  };
+
+  const handleRestoreVariableEntry = async (category: VariableExpenseCategory, id: string) => {
+    if (!company) return;
+    const { active, deleted } = await variableEntryStores[category].restore(id, company.id);
+    setActiveVarEntries((prev) => ({ ...prev, [category]: active }));
+    setDeletedVarEntries((prev) => ({ ...prev, [category]: deleted }));
+    await reconcileAndPersistVariableEntries(
+      category,
+      active,
+      deleted,
+      activeVarPayments[category]
+    );
+  };
+
+  const handlePermanentDeleteVariableEntry = async (
+    category: VariableExpenseCategory,
+    id: string
+  ) => {
+    if (!confirm('Permanently erase this expense entry?')) return;
+    if (!company) return;
+    const { active, deleted } = await variableEntryStores[category].permanentDelete(id, company.id);
+    setActiveVarEntries((prev) => ({ ...prev, [category]: active }));
+    setDeletedVarEntries((prev) => ({ ...prev, [category]: deleted }));
+  };
+
+  const handleSaveVariablePayment = async (
+    category: VariableExpenseCategory,
+    payment: ExpensePayment
+  ) => {
+    if (!company) return;
+    const { active, deleted } = await variablePaymentStores[category].upsert(payment, company.id);
+    setActiveVarPayments((prev) => ({ ...prev, [category]: active }));
+    setDeletedVarPayments((prev) => ({ ...prev, [category]: deleted }));
+    await reconcileAndPersistVariableEntries(
+      category,
+      activeVarEntries[category],
+      deletedVarEntries[category],
+      active
+    );
+  };
+
+  const handleDeleteVariablePayment = async (category: VariableExpenseCategory, id: string) => {
+    if (!confirm('Delete this payment? Expense balances will be recalculated.')) return;
+    if (!company) return;
+    const { active, deleted } = await variablePaymentStores[category].softDelete(
+      id,
+      company.id,
+      currentUser?.name || currentUser?.username || 'User'
+    );
+    setActiveVarPayments((prev) => ({ ...prev, [category]: active }));
+    setDeletedVarPayments((prev) => ({ ...prev, [category]: deleted }));
+    await reconcileAndPersistVariableEntries(
+      category,
+      activeVarEntries[category],
+      deletedVarEntries[category],
+      active
+    );
+  };
+
+  const handleRestoreVariablePayment = async (category: VariableExpenseCategory, id: string) => {
+    if (!company) return;
+    const { active, deleted } = await variablePaymentStores[category].restore(id, company.id);
+    setActiveVarPayments((prev) => ({ ...prev, [category]: active }));
+    setDeletedVarPayments((prev) => ({ ...prev, [category]: deleted }));
+    await reconcileAndPersistVariableEntries(
+      category,
+      activeVarEntries[category],
+      deletedVarEntries[category],
+      active
+    );
+  };
+
+  const handlePermanentDeleteVariablePayment = async (
+    category: VariableExpenseCategory,
+    id: string
+  ) => {
+    if (!confirm('Permanently erase this payment record?')) return;
+    if (!company) return;
+    const { active, deleted } = await variablePaymentStores[category].permanentDelete(
+      id,
+      company.id
+    );
+    setActiveVarPayments((prev) => ({ ...prev, [category]: active }));
+    setDeletedVarPayments((prev) => ({ ...prev, [category]: deleted }));
+    await reconcileAndPersistVariableEntries(
+      category,
+      activeVarEntries[category],
+      deletedVarEntries[category],
+      active
+    );
+  };
+
   // Reconcile active invoice Paid/Pending statuses against Ledger FIFO nearest-due payments
   const reconcileAndPersistInvoiceStatuses = async (
     nextCustomers: Customer[],
@@ -2406,6 +3068,105 @@ export function App() {
                     />
                   </Fragment>
                 )}
+
+                {/* 9.5 EXPENSE -> FIXED (SALARY & RENT) */}
+                {currentTab === 'expense-salary-records' && (
+                  <ExpenseSalaryRecords
+                    records={activeSalaryRecords}
+                    deletedRecords={deletedSalaryRecords}
+                    currentUser={currentUser}
+                    onUpdateRecord={handleUpdateSalaryRecord}
+                    onDeleteRecord={handleDeleteSalaryRecord}
+                    onRestoreRecord={handleRestoreSalaryRecord}
+                    onPermanentDeleteRecord={handlePermanentDeleteSalaryRecord}
+                    onGoToMembers={() => setCurrentTab('expense-salary-members')}
+                  />
+                )}
+
+                {currentTab === 'expense-salary-members' && (
+                  <ExpenseSalaryMembers
+                    members={activeTeamMembers}
+                    deletedMembers={deletedTeamMembers}
+                    properties={activeExpProperties}
+                    currentUser={currentUser}
+                    companyId={company.id}
+                    onSaveMember={handleSaveTeamMember}
+                    onDeleteMember={handleDeleteTeamMember}
+                    onRestoreMember={handleRestoreTeamMember}
+                    onPermanentDeleteMember={handlePermanentDeleteTeamMember}
+                  />
+                )}
+
+                {currentTab === 'expense-rent-records' && (
+                  <ExpenseRentRecords
+                    records={activeRentRecords}
+                    deletedRecords={deletedRentRecords}
+                    currentUser={currentUser}
+                    onUpdateRecord={handleUpdateRentRecord}
+                    onDeleteRecord={handleDeleteRentRecord}
+                    onRestoreRecord={handleRestoreRentRecord}
+                    onPermanentDeleteRecord={handlePermanentDeleteRentRecord}
+                    onGoToProperties={() => setCurrentTab('expense-rent-properties')}
+                  />
+                )}
+
+                {currentTab === 'expense-rent-properties' && (
+                  <ExpenseRentProperties
+                    properties={activeExpProperties}
+                    deletedProperties={deletedExpProperties}
+                    teamMembers={activeTeamMembers}
+                    currentUser={currentUser}
+                    companyId={company.id}
+                    onSaveProperty={handleSaveProperty}
+                    onDeleteProperty={handleDeleteProperty}
+                    onRestoreProperty={handleRestoreProperty}
+                    onPermanentDeleteProperty={handlePermanentDeleteProperty}
+                  />
+                )}
+
+                {/* 9.6 EXPENSE -> VARIABLE (LABOUR, TRANSPORT, ELECTRICITY, OTHERS) */}
+                {(
+                  [
+                    { cat: 'labour' as const, ledgerTab: 'expense-labour-ledger' as const, dashTab: 'expense-labour-dashboard' as const },
+                    { cat: 'transportation' as const, ledgerTab: 'expense-transport-ledger' as const, dashTab: 'expense-transport-dashboard' as const },
+                    { cat: 'electricity' as const, ledgerTab: 'expense-electricity-ledger' as const, dashTab: 'expense-electricity-dashboard' as const },
+                    { cat: 'others' as const, ledgerTab: 'expense-others-ledger' as const, dashTab: 'expense-others-dashboard' as const },
+                  ] as const
+                ).map(({ cat, ledgerTab, dashTab }) => (
+                  <Fragment key={cat}>
+                    {currentTab === ledgerTab && (
+                      <ExpenseVariableLedger
+                        category={cat}
+                        entries={activeVarEntries[cat]}
+                        payments={activeVarPayments[cat]}
+                        deletedPayments={deletedVarPayments[cat]}
+                        properties={activeExpProperties}
+                        currentUser={currentUser}
+                        companyId={company.id}
+                        onSavePayment={(p) => handleSaveVariablePayment(cat, p)}
+                        onDeletePayment={(id) => handleDeleteVariablePayment(cat, id)}
+                        onRestorePayment={(id) => handleRestoreVariablePayment(cat, id)}
+                        onPermanentDeletePayment={(id) => handlePermanentDeleteVariablePayment(cat, id)}
+                      />
+                    )}
+                    {currentTab === dashTab && (
+                      <ExpenseVariableDashboard
+                        category={cat}
+                        entries={activeVarEntries[cat]}
+                        deletedEntries={deletedVarEntries[cat]}
+                        properties={activeExpProperties}
+                        products={activeProducts}
+                        currentUser={currentUser}
+                        companyId={company.id}
+                        onSaveEntry={(e) => handleSaveVariableEntry(cat, e)}
+                        onDeleteEntry={(id) => handleDeleteVariableEntry(cat, id)}
+                        onRestoreEntry={(id) => handleRestoreVariableEntry(cat, id)}
+                        onPermanentDeleteEntry={(id) => handlePermanentDeleteVariableEntry(cat, id)}
+                        onGoToLedger={() => setCurrentTab(ledgerTab)}
+                      />
+                    )}
+                  </Fragment>
+                ))}
 
                 {/* 10. INFORMAL SELL -> LEDGER */}
                 {currentTab === 'informal-sell-ledger' && (

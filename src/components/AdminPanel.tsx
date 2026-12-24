@@ -387,6 +387,14 @@ export function AdminPanel({
                         {(u.accesses?.informalPurchaseLedger?.view || u.accesses?.informalPurchaseBilling?.view) && (
                           <span className="px-1.5 py-0.5 bg-amber-50 text-amber-700 border border-amber-200 rounded text-[9px] font-medium">Informal Purchase</span>
                         )}
+                        {(u.accesses?.expenseSalary?.view ||
+                          u.accesses?.expenseRent?.view ||
+                          u.accesses?.expenseLabour?.view ||
+                          u.accesses?.expenseTransportation?.view ||
+                          u.accesses?.expenseElectricity?.view ||
+                          u.accesses?.expenseOthers?.view) && (
+                          <span className="px-1.5 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded text-[9px] font-medium">Expenses</span>
+                        )}
                         {u.accesses?.ewayBill?.view && (
                           <span className="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded text-[9px] font-medium">E-Way</span>
                         )}
@@ -527,6 +535,18 @@ export function AdminPanel({
                               )}
                               {u.accesses?.informalPurchaseBilling?.view && (
                                 <span className="px-1.5 py-0.5 bg-amber-50 text-amber-700 border border-amber-200 rounded text-[10px] font-medium">Inf. Pur Bill</span>
+                              )}
+                              {u.accesses?.expenseSalary?.view && (
+                                <span className="px-1.5 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded text-[10px] font-medium">Salary</span>
+                              )}
+                              {u.accesses?.expenseRent?.view && (
+                                <span className="px-1.5 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded text-[10px] font-medium">Rent</span>
+                              )}
+                              {(u.accesses?.expenseLabour?.view ||
+                                u.accesses?.expenseTransportation?.view ||
+                                u.accesses?.expenseElectricity?.view ||
+                                u.accesses?.expenseOthers?.view) && (
+                                <span className="px-1.5 py-0.5 bg-orange-50 text-orange-700 border border-orange-200 rounded text-[10px] font-medium">Var. Expense</span>
                               )}
                               {u.accesses?.ewayBill?.view && (
                                 <span className="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded text-[10px] font-medium">E-Way Bill</span>
@@ -1955,6 +1975,54 @@ export function AdminPanel({
                           exportLabel: 'Export',
                           iconClass: 'text-amber-600',
                           checkboxClass: 'text-amber-600 focus:ring-amber-500',
+                        },
+                        {
+                          key: 'expenseSalary',
+                          title: 'Expense: Salary (Fixed)',
+                          updateLabel: 'Manage / Adjust',
+                          exportLabel: 'Export CSV',
+                          iconClass: 'text-rose-600',
+                          checkboxClass: 'text-rose-600 focus:ring-rose-500',
+                        },
+                        {
+                          key: 'expenseRent',
+                          title: 'Expense: Rent & Properties (Fixed)',
+                          updateLabel: 'Manage / Adjust',
+                          exportLabel: 'Export CSV',
+                          iconClass: 'text-rose-600',
+                          checkboxClass: 'text-rose-600 focus:ring-rose-500',
+                        },
+                        {
+                          key: 'expenseLabour',
+                          title: 'Expense: Labour Job (Variable)',
+                          updateLabel: 'Create / Edit',
+                          exportLabel: 'Export CSV',
+                          iconClass: 'text-orange-600',
+                          checkboxClass: 'text-orange-600 focus:ring-orange-500',
+                        },
+                        {
+                          key: 'expenseTransportation',
+                          title: 'Expense: Transportation (Variable)',
+                          updateLabel: 'Create / Edit',
+                          exportLabel: 'Export CSV',
+                          iconClass: 'text-sky-600',
+                          checkboxClass: 'text-sky-600 focus:ring-sky-500',
+                        },
+                        {
+                          key: 'expenseElectricity',
+                          title: 'Expense: Electricity (Variable)',
+                          updateLabel: 'Create / Edit',
+                          exportLabel: 'Export CSV',
+                          iconClass: 'text-violet-600',
+                          checkboxClass: 'text-violet-600 focus:ring-violet-500',
+                        },
+                        {
+                          key: 'expenseOthers',
+                          title: 'Expense: Others (Variable)',
+                          updateLabel: 'Create / Edit',
+                          exportLabel: 'Export CSV',
+                          iconClass: 'text-teal-600',
+                          checkboxClass: 'text-teal-600 focus:ring-teal-500',
                         },
                       ] as const
                     ).map((mod) => (

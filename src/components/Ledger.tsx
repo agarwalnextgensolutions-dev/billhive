@@ -764,8 +764,7 @@ export function EntityLedger({
             {formatINR(kpi.totalDue)}
           </p>
           <span className="text-[10px] text-slate-500">
-            {kpi.ongoingCount} {copy.entitySingular}
-            {kpi.ongoingCount === 1 ? '' : 's'} with open cycles
+            {kpi.ongoingCount} {kpi.ongoingCount === 1 ? copy.entitySingular : copy.entityPlural} with open cycles
           </span>
         </div>
 
@@ -777,8 +776,7 @@ export function EntityLedger({
             {formatINR(kpi.totalOverdue)}
           </p>
           <span className="text-[10px] text-rose-600 font-semibold">
-            {kpi.overdueEntities} Delayed {copy.entitySingular}
-            {kpi.overdueEntities === 1 ? '' : 's'}
+            {kpi.overdueEntities} Delayed {kpi.overdueEntities === 1 ? copy.entitySingular : copy.entityPlural}
           </span>
         </div>
 

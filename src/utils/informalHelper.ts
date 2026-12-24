@@ -35,7 +35,7 @@ interface StoreConfig<T extends BaseDocRecord> {
  * Shared Supabase + localStorage + in-memory store for Informal Invoices and Informal Bills.
  * Stores lean metadata in a system row and heavy PDF/attachment blobs lazily per-record.
  */
-function createSystemDocumentStore<T extends BaseDocRecord>(config: StoreConfig<T>) {
+export function createSystemDocumentStore<T extends BaseDocRecord>(config: StoreConfig<T>) {
   const memoryCache: Record<string, T[]> = {};
   const rowIdCache: Record<string, string> = {};
   const fileMemoryCache: Record<string, { file_data: string; file_name?: string; file_type?: string }> = {};

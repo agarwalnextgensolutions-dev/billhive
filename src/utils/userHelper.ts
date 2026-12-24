@@ -96,6 +96,42 @@ export const createDefaultAccesses = (allowAll: boolean = false): UserAccesses =
     delete: allowAll,
     export: allowAll,
   },
+  expenseSalary: {
+    view: allowAll,
+    update: allowAll,
+    delete: allowAll,
+    export: allowAll,
+  },
+  expenseRent: {
+    view: allowAll,
+    update: allowAll,
+    delete: allowAll,
+    export: allowAll,
+  },
+  expenseLabour: {
+    view: allowAll,
+    update: allowAll,
+    delete: allowAll,
+    export: allowAll,
+  },
+  expenseTransportation: {
+    view: allowAll,
+    update: allowAll,
+    delete: allowAll,
+    export: allowAll,
+  },
+  expenseElectricity: {
+    view: allowAll,
+    update: allowAll,
+    delete: allowAll,
+    export: allowAll,
+  },
+  expenseOthers: {
+    view: allowAll,
+    update: allowAll,
+    delete: allowAll,
+    export: allowAll,
+  },
 });
 
 export const DEFAULT_ADMIN_USER: AppUser = {

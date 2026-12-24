@@ -19,6 +19,11 @@ import {
   Store,
   FileText,
   BookOpen,
+  Wallet,
+  Users,
+  Zap,
+  Wrench,
+  Layers,
 } from 'lucide-react';
 import { HiveIcon } from './HiveIcon';
 import {
@@ -62,6 +67,15 @@ export function Sidebar({
     informalInvoicing: true,
     informalPurchase: true,
     informalBilling: true,
+    expense: true,
+    expenseFixed: true,
+    expenseSalary: false,
+    expenseRent: false,
+    expenseVariable: true,
+    expenseLabour: false,
+    expenseTransport: false,
+    expenseElectricity: false,
+    expenseOthers: false,
   });
 
   // Auto-expand section if the current active tab belongs to it
@@ -90,6 +104,18 @@ export function Sidebar({
       currentTab === 'new-informal-purchase-bill'
     ) {
       setExpandedSections((prev) => ({ ...prev, informalPurchase: true, informalBilling: true }));
+    } else if (currentTab === 'expense-salary-records' || currentTab === 'expense-salary-members') {
+      setExpandedSections((prev) => ({ ...prev, expense: true, expenseFixed: true, expenseSalary: true }));
+    } else if (currentTab === 'expense-rent-records' || currentTab === 'expense-rent-properties') {
+      setExpandedSections((prev) => ({ ...prev, expense: true, expenseFixed: true, expenseRent: true }));
+    } else if (currentTab === 'expense-labour-ledger' || currentTab === 'expense-labour-dashboard') {
+      setExpandedSections((prev) => ({ ...prev, expense: true, expenseVariable: true, expenseLabour: true }));
+    } else if (currentTab === 'expense-transport-ledger' || currentTab === 'expense-transport-dashboard') {
+      setExpandedSections((prev) => ({ ...prev, expense: true, expenseVariable: true, expenseTransport: true }));
+    } else if (currentTab === 'expense-electricity-ledger' || currentTab === 'expense-electricity-dashboard') {
+      setExpandedSections((prev) => ({ ...prev, expense: true, expenseVariable: true, expenseElectricity: true }));
+    } else if (currentTab === 'expense-others-ledger' || currentTab === 'expense-others-dashboard') {
+      setExpandedSections((prev) => ({ ...prev, expense: true, expenseVariable: true, expenseOthers: true }));
     }
   }, [currentTab]);
 
@@ -139,6 +165,18 @@ export function Sidebar({
   const showInformalPurchaseBilling = canUserView(currentUser, 'informalPurchaseBilling');
   const canCreateInformalPurchase = canUserUpdate(currentUser, 'informalPurchaseBilling');
   const showInformalPurchaseSection = showInformalPurchaseLedger || showInformalPurchaseBilling;
+
+  // EXPENSE module permissions
+  const showExpSalary = canUserView(currentUser, 'expenseSalary');
+  const showExpRent = canUserView(currentUser, 'expenseRent');
+  const showExpFixed = showExpSalary || showExpRent;
+
+  const showExpLabour = canUserView(currentUser, 'expenseLabour');
+  const showExpTransport = canUserView(currentUser, 'expenseTransportation');
+  const showExpElectricity = canUserView(currentUser, 'expenseElectricity');
+  const showExpOthers = canUserView(currentUser, 'expenseOthers');
+  const showExpVariable = showExpLabour || showExpTransport || showExpElectricity || showExpOthers;
+  const showExpenseSection = showExpFixed || showExpVariable;
 
   // Compliance & Settings
   const showEWayBill = canUserView(currentUser, 'ewayBill');
@@ -549,6 +587,250 @@ export function Sidebar({
                             {!isCollapsed && <span className="ml-3 truncate">Add Vendor</span>}
                           </button>
                         )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ==============================================================
+            3.5 EXPENSE MODULE (FIXED & VARIABLE) — BELOW PURCHASE
+           ============================================================== */}
+        {showExpenseSection && (
+          <div className="space-y-2 pt-3 border-t border-slate-800">
+            {!isCollapsed ? (
+              <div
+                className="flex items-center justify-between px-3 py-1.5 text-xs font-black text-slate-200 tracking-wider cursor-pointer hover:text-white group select-none bg-slate-900/80 rounded-lg border border-slate-800/80"
+                onClick={() => toggleSection('expense')}
+              >
+                <div className="flex items-center gap-2">
+                  <div className="w-2 h-2 rounded-full bg-rose-500 shadow-xs shadow-rose-500/50"></div>
+                  <span className="font-extrabold text-rose-400 text-xs tracking-wider">EXPENSE</span>
+                </div>
+                <span className="text-[10px] text-slate-500 group-hover:text-slate-300">
+                  {expandedSections.expense ? '▼' : '▶'}
+                </span>
+              </div>
+            ) : (
+              <div className="h-px bg-slate-800 my-2" />
+            )}
+
+            {(isCollapsed || expandedSections.expense) && (
+              <div className="space-y-2.5 pl-0 sm:pl-1">
+                {/* FIXED EXPENSES */}
+                {showExpFixed && (
+                  <div className="space-y-1.5">
+                    {!isCollapsed && (
+                      <div
+                        className="flex items-center justify-between px-3 py-1 text-[10px] font-bold text-rose-300/90 uppercase tracking-wider cursor-pointer hover:text-white"
+                        onClick={() => toggleSection('expenseFixed')}
+                      >
+                        <span>Fixed</span>
+                        <span className="text-[9px] text-slate-600">{expandedSections.expenseFixed ? '▼' : '▶'}</span>
+                      </div>
+                    )}
+
+                    {(isCollapsed || expandedSections.expenseFixed) && (
+                      <div className="space-y-1.5 pl-0 sm:pl-2">
+                        {showExpSalary && (
+                          <div>
+                            {!isCollapsed && (
+                              <div
+                                className="flex items-center justify-between px-3 py-1 text-[11px] font-semibold text-slate-300 cursor-pointer hover:text-white"
+                                onClick={() => toggleSection('expenseSalary')}
+                              >
+                                <span className="flex items-center gap-2">
+                                  <Wallet className="w-3.5 h-3.5 text-rose-400" />
+                                  Salary
+                                </span>
+                                <span className="text-[9px] text-slate-600">{expandedSections.expenseSalary ? '▼' : '▶'}</span>
+                              </div>
+                            )}
+                            {(isCollapsed || expandedSections.expenseSalary) && (
+                              <div className="mt-0.5 space-y-0.5 pl-0 sm:pl-3">
+                                <button
+                                  id="sidebar-tab-expense-salary-records"
+                                  onClick={() => onTabChange('expense-salary-records')}
+                                  className={`w-full flex items-center px-3 py-1.5 text-xs font-medium rounded-lg transition-all cursor-pointer ${
+                                    currentTab === 'expense-salary-records'
+                                      ? 'bg-rose-600 text-white shadow-sm'
+                                      : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                                  }`}
+                                >
+                                  <Receipt className="h-3.5 w-3.5 flex-shrink-0" />
+                                  {!isCollapsed && <span className="ml-2.5 truncate">Records</span>}
+                                </button>
+                                <button
+                                  id="sidebar-tab-expense-salary-members"
+                                  onClick={() => onTabChange('expense-salary-members')}
+                                  className={`w-full flex items-center px-3 py-1.5 text-xs font-medium rounded-lg transition-all cursor-pointer ${
+                                    currentTab === 'expense-salary-members'
+                                      ? 'bg-rose-600 text-white shadow-sm'
+                                      : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                                  }`}
+                                >
+                                  <Users className="h-3.5 w-3.5 flex-shrink-0" />
+                                  {!isCollapsed && <span className="ml-2.5 truncate">Team Members</span>}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {showExpRent && (
+                          <div>
+                            {!isCollapsed && (
+                              <div
+                                className="flex items-center justify-between px-3 py-1 text-[11px] font-semibold text-slate-300 cursor-pointer hover:text-white"
+                                onClick={() => toggleSection('expenseRent')}
+                              >
+                                <span className="flex items-center gap-2">
+                                  <Building2 className="w-3.5 h-3.5 text-rose-400" />
+                                  Rent
+                                </span>
+                                <span className="text-[9px] text-slate-600">{expandedSections.expenseRent ? '▼' : '▶'}</span>
+                              </div>
+                            )}
+                            {(isCollapsed || expandedSections.expenseRent) && (
+                              <div className="mt-0.5 space-y-0.5 pl-0 sm:pl-3">
+                                <button
+                                  id="sidebar-tab-expense-rent-records"
+                                  onClick={() => onTabChange('expense-rent-records')}
+                                  className={`w-full flex items-center px-3 py-1.5 text-xs font-medium rounded-lg transition-all cursor-pointer ${
+                                    currentTab === 'expense-rent-records'
+                                      ? 'bg-rose-600 text-white shadow-sm'
+                                      : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                                  }`}
+                                >
+                                  <Receipt className="h-3.5 w-3.5 flex-shrink-0" />
+                                  {!isCollapsed && <span className="ml-2.5 truncate">Records</span>}
+                                </button>
+                                <button
+                                  id="sidebar-tab-expense-rent-properties"
+                                  onClick={() => onTabChange('expense-rent-properties')}
+                                  className={`w-full flex items-center px-3 py-1.5 text-xs font-medium rounded-lg transition-all cursor-pointer ${
+                                    currentTab === 'expense-rent-properties'
+                                      ? 'bg-rose-600 text-white shadow-sm'
+                                      : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                                  }`}
+                                >
+                                  <Building2 className="h-3.5 w-3.5 flex-shrink-0" />
+                                  {!isCollapsed && <span className="ml-2.5 truncate">Properties</span>}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* VARIABLE EXPENSES */}
+                {showExpVariable && (
+                  <div className="space-y-1.5">
+                    {!isCollapsed && (
+                      <div
+                        className="flex items-center justify-between px-3 py-1 text-[10px] font-bold text-orange-300/90 uppercase tracking-wider cursor-pointer hover:text-white"
+                        onClick={() => toggleSection('expenseVariable')}
+                      >
+                        <span>Variable</span>
+                        <span className="text-[9px] text-slate-600">{expandedSections.expenseVariable ? '▼' : '▶'}</span>
+                      </div>
+                    )}
+
+                    {(isCollapsed || expandedSections.expenseVariable) && (
+                      <div className="space-y-1.5 pl-0 sm:pl-2">
+                        {(
+                          [
+                            {
+                              visible: showExpLabour,
+                              sectionKey: 'expenseLabour' as const,
+                              label: 'Labour Job',
+                              Icon: Wrench,
+                              accent: 'bg-orange-600',
+                              ledgerTab: 'expense-labour-ledger' as const,
+                              dashTab: 'expense-labour-dashboard' as const,
+                            },
+                            {
+                              visible: showExpTransport,
+                              sectionKey: 'expenseTransport' as const,
+                              label: 'Transportation',
+                              Icon: Truck,
+                              accent: 'bg-sky-600',
+                              ledgerTab: 'expense-transport-ledger' as const,
+                              dashTab: 'expense-transport-dashboard' as const,
+                            },
+                            {
+                              visible: showExpElectricity,
+                              sectionKey: 'expenseElectricity' as const,
+                              label: 'Electricity',
+                              Icon: Zap,
+                              accent: 'bg-violet-600',
+                              ledgerTab: 'expense-electricity-ledger' as const,
+                              dashTab: 'expense-electricity-dashboard' as const,
+                            },
+                            {
+                              visible: showExpOthers,
+                              sectionKey: 'expenseOthers' as const,
+                              label: 'Others',
+                              Icon: Layers,
+                              accent: 'bg-teal-600',
+                              ledgerTab: 'expense-others-ledger' as const,
+                              dashTab: 'expense-others-dashboard' as const,
+                            },
+                          ] as const
+                        )
+                          .filter((c) => c.visible)
+                          .map(({ sectionKey, label, Icon, accent, ledgerTab, dashTab }) => (
+                            <div key={sectionKey}>
+                              {!isCollapsed && (
+                                <div
+                                  className="flex items-center justify-between px-3 py-1 text-[11px] font-semibold text-slate-300 cursor-pointer hover:text-white"
+                                  onClick={() => toggleSection(sectionKey)}
+                                >
+                                  <span className="flex items-center gap-2">
+                                    <Icon className="w-3.5 h-3.5 text-orange-400" />
+                                    {label}
+                                  </span>
+                                  <span className="text-[9px] text-slate-600">
+                                    {expandedSections[sectionKey] ? '▼' : '▶'}
+                                  </span>
+                                </div>
+                              )}
+                              {(isCollapsed || expandedSections[sectionKey]) && (
+                                <div className="mt-0.5 space-y-0.5 pl-0 sm:pl-3">
+                                  <button
+                                    id={`sidebar-tab-${ledgerTab}`}
+                                    onClick={() => onTabChange(ledgerTab)}
+                                    className={`w-full flex items-center px-3 py-1.5 text-xs font-medium rounded-lg transition-all cursor-pointer ${
+                                      currentTab === ledgerTab
+                                        ? `${accent} text-white shadow-sm`
+                                        : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                                    }`}
+                                  >
+                                    <BookOpen className="h-3.5 w-3.5 flex-shrink-0" />
+                                    {!isCollapsed && <span className="ml-2.5 truncate">Ledger</span>}
+                                  </button>
+                                  <button
+                                    id={`sidebar-tab-${dashTab}`}
+                                    onClick={() => onTabChange(dashTab)}
+                                    className={`w-full flex items-center px-3 py-1.5 text-xs font-medium rounded-lg transition-all cursor-pointer ${
+                                      currentTab === dashTab
+                                        ? `${accent} text-white shadow-sm`
+                                        : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                                    }`}
+                                  >
+                                    <LayoutDashboard className="h-3.5 w-3.5 flex-shrink-0" />
+                                    {!isCollapsed && <span className="ml-2.5 truncate">Dashboard</span>}
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          ))}
                       </div>
                     )}
                   </div>
