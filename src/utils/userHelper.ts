@@ -50,6 +50,12 @@ export const createDefaultAccesses = (allowAll: boolean = false): UserAccesses =
     delete: allowAll,
     export: allowAll,
   },
+  purchaseLedger: {
+    view: allowAll,
+    update: allowAll,
+    delete: allowAll,
+    export: allowAll,
+  },
   purchaseBilling: {
     view: allowAll,
     update: allowAll,
@@ -65,6 +71,30 @@ export const createDefaultAccesses = (allowAll: boolean = false): UserAccesses =
     updateContact: allowAll,
     viewBank: allowAll,
     updateBank: allowAll,
+  },
+  informalSellLedger: {
+    view: allowAll,
+    update: allowAll,
+    delete: allowAll,
+    export: allowAll,
+  },
+  informalSellInvoicing: {
+    view: allowAll,
+    update: allowAll,
+    delete: allowAll,
+    export: allowAll,
+  },
+  informalPurchaseLedger: {
+    view: allowAll,
+    update: allowAll,
+    delete: allowAll,
+    export: allowAll,
+  },
+  informalPurchaseBilling: {
+    view: allowAll,
+    update: allowAll,
+    delete: allowAll,
+    export: allowAll,
   },
 });
 

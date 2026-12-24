@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Vendor, SPOCDetails, CustomerAddress, AppUser } from '../types';
+import { Vendor, SPOCDetails, CustomerAddress, AppUser, DueSpanType } from '../types';
 import { User, Building, Landmark, Save, RotateCcw, AlertCircle, Plus, Trash2, MapPin, Lock, FileText } from 'lucide-react';
 import { supabase } from '../utils/supabaseClient';
+import { DEFAULT_NEW_ENTITY_DUE_TERM, DueSpanSelector } from './DueDatePicker';
 import {
   canUserUpdateVendorContact,
   canUserUpdateVendorBank,
@@ -149,6 +150,8 @@ export function AddVendor({
   // Form State
   const [companyName, setCompanyName] = useState('');
   const [description, setDescription] = useState('');
+  const [dueTerm, setDueTerm] = useState<DueSpanType>(DEFAULT_NEW_ENTITY_DUE_TERM);
+  const [dueTermDays, setDueTermDays] = useState<string>('');
   
   // Addresses (up to 5)
   const [addresses, setAddresses] = useState<CustomerAddress[]>([
@@ -173,6 +176,8 @@ export function AddVendor({
     if (editingVendor) {
       setCompanyName(editingVendor.companyName || '');
       setDescription(editingVendor.description || '');
+      setDueTerm(editingVendor.dueTerm || '3m');
+      setDueTermDays(editingVendor.dueTermDays ? String(editingVendor.dueTermDays) : '');
 
       if (editingVendor.addresses && editingVendor.addresses.length > 0) {
         setAddresses(editingVendor.addresses);
@@ -308,6 +313,18 @@ export function AddVendor({
       return;
     }
 
+    if (!dueTerm) {
+      setFormError('Please select a Due Date Span for this vendor.');
+      return;
+    }
+    if (dueTerm === 'custom') {
+      const parsedDays = Number(dueTermDays);
+      if (!dueTermDays || !Number.isFinite(parsedDays) || parsedDays < 1 || !Number.isInteger(parsedDays)) {
+        setFormError('Please enter a valid whole number of days (at least 1) for the Custom Due Date Span.');
+        return;
+      }
+    }
+
     if (addresses.length === 0) {
       setFormError('Please add at least one address.');
       return;
@@ -399,10 +416,14 @@ export function AddVendor({
         }))
       : (editingVendor?.pocs || []);
 
+    const resolvedDueTermDays = dueTerm === 'custom' ? Math.round(Number(dueTermDays)) : undefined;
+
     const vendorData: Vendor = {
       id: editingVendor ? editingVendor.id : 'vendor-' + Math.random().toString(36).substring(2, 9),
       companyName: companyName.trim(),
       description: description.trim() || undefined,
+      dueTerm,
+      dueTermDays: resolvedDueTermDays,
       address: legacyAddress,
       state: legacyState,
       gstin: legacyGstin,
@@ -432,6 +453,8 @@ export function AddVendor({
     if (confirm('Are you sure you want to clear the form?')) {
       setCompanyName('');
       setDescription('');
+      setDueTerm(DEFAULT_NEW_ENTITY_DUE_TERM);
+      setDueTermDays('');
       setAddresses([
         { type: 'Head Office / Billing', gstin: '', line1: '', pincode: '', city: '', state: '', stateCode: '' }
       ]);
@@ -499,6 +522,22 @@ export function AddVendor({
                 value={companyName}
                 onChange={(e) => setCompanyName(e.target.value)}
                 className="mt-2 block w-full px-4 py-3 border border-[#e2e8f0] rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 text-sm text-[#0f172a] bg-white transition-all"
+              />
+            </div>
+
+            {/* Due Date Span */}
+            <div className="p-4 bg-slate-50/80 rounded-xl border border-slate-200/80">
+              <DueSpanSelector
+                dueTerm={dueTerm}
+                dueTermDays={dueTermDays}
+                onChange={(nextTerm, nextDays) => {
+                  setDueTerm(nextTerm);
+                  setDueTermDays(nextDays);
+                }}
+                label="Default Purchase Bill Due Date Period"
+                accent="emerald"
+                isEditing={!!editingVendor}
+                docTypeLabel="bills"
               />
             </div>
 

@@ -64,7 +64,7 @@ function convertNumberToWords(num: number): string {
   return word.trim();
 }
 
-const loadHtml2Pdf = (): Promise<any> => {
+export const loadHtml2Pdf = (): Promise<any> => {
   return new Promise((resolve, reject) => {
     if ((window as any).html2pdf) {
       resolve((window as any).html2pdf);

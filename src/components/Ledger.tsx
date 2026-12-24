@@ -5,6 +5,8 @@ import {
   CustomerPayment,
   Invoice,
   PaymentProofId,
+  SoftDeleteMeta,
+  UserAccesses,
 } from '../types';
 import {
   canUserDelete,
@@ -14,7 +16,6 @@ import {
 } from '../utils/userHelper';
 import {
   computeAllCustomerLedgers,
-  CustomerLedgerSummary,
   getLocalTodayYMD,
   loadCustomerPaymentFile,
 } from '../utils/ledgerHelper';
@@ -44,54 +45,254 @@ import {
   Receipt,
 } from 'lucide-react';
 
-interface LedgerProps {
-  customers: Customer[];
-  invoices: Invoice[];
-  payments: CustomerPayment[];
-  deletedPayments?: CustomerPayment[];
+export interface NormalizedLedgerPayment {
+  id: string;
+  companyId?: string;
+  entityId?: string;
+  entityName: string;
+  entityGstin?: string;
+  amount: number;
+  paymentDate: string;
+  paymentMode?: string;
+  notes?: string;
+  proofIds: PaymentProofId[];
+  file_data?: string;
+  file_name?: string;
+  file_type?: string;
+  _deleted?: SoftDeleteMeta;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface NormalizedLedgerDocAllocation {
+  docId: string;
+  docNumber: string;
+  docDate: string;
+  effectiveDueDate: string;
+  usesDefaultDueDate: boolean;
+  totalAmount: number;
+  allocatedAmount: number;
+  remainingDue: number;
+  effectiveStatus: 'Paid' | 'Pending';
+  isPartiallyPaid: boolean;
+  isOverdue: boolean;
+  delayDays: number;
+}
+
+export interface NormalizedLedgerEntitySummary {
+  entityKey: string;
+  entityId?: string;
+  entityName: string;
+  gstin: string;
+  totalBilled: number;
+  totalPaid: number;
+  totalDue: number;
+  advanceCredit: number;
+  overdueAmount: number;
+  maxDelayDays: number;
+  openDocsCount: number;
+  partialDocsCount: number;
+  settledDocsCount: number;
+  totalDocsCount: number;
+  nextDueDate: string;
+  earliestPendingDate: string;
+  latestPaymentDate: string;
+  cycleStatus: 'Overdue' | 'Ongoing' | 'Advance Credit' | 'Settled';
+  docAllocations: NormalizedLedgerDocAllocation[];
+  payments: NormalizedLedgerPayment[];
+}
+
+export interface EntityLedgerCopy {
+  accent: 'blue' | 'emerald' | 'indigo' | 'amber';
+  permissionModule: keyof UserAccesses;
+  headerBadge: string;
+  headerTitle: string;
+  headerSubtitle: string;
+  entitySingular: string;
+  entityPlural: string;
+  docSingular: string;
+  docPlural: string;
+  docNumberHeader: string;
+  docDateHeader: string;
+  kpiDueLabel: string;
+  kpiPaidLabel: string;
+  kpiAdvanceHint: string;
+  exportEntitiesLabel: string;
+  exportPaymentsLabel: string;
+  clientsCsvPrefix: string;
+  paymentsCsvPrefix: string;
+  billedPaidHeader: string;
+  totalBilledLabel: string;
+  amountColumnHeader: string;
+  excludedDocsNote: string;
+  emptyEntitiesHint: string;
+  emptyPaymentsHint: string;
+}
+
+export interface EntityLedgerProps {
+  entities: NormalizedLedgerEntitySummary[];
+  payments: NormalizedLedgerPayment[];
+  deletedPayments?: NormalizedLedgerPayment[];
   currentUser?: AppUser | null;
   companyId?: string;
-  onSavePayment: (payment: CustomerPayment) => Promise<void>;
+  copy: EntityLedgerCopy;
+  onLoadPaymentFile: (
+    paymentId: string,
+    companyId?: string
+  ) => Promise<{ file_data: string; file_name?: string; file_type?: string } | null>;
+  onSavePayment: (payment: NormalizedLedgerPayment, targetEntity: NormalizedLedgerEntitySummary) => Promise<void>;
   onDeletePayment: (id: string) => Promise<void>;
   onRestorePayment?: (id: string) => Promise<void>;
   onPermanentDeletePayment?: (id: string) => Promise<void>;
 }
 
-type LedgerViewMode = 'customers' | 'payments' | 'deleted';
-type CustomerSortField = 'dueDate' | 'dueAmount' | 'delayDays' | 'totalPaid' | 'name';
+type LedgerViewMode = 'entities' | 'payments' | 'deleted';
+type EntitySortField = 'dueDate' | 'dueAmount' | 'delayDays' | 'totalPaid' | 'name';
 type PaymentSortField = 'date' | 'amount' | 'name';
 type CycleFilterStatus = 'All' | 'Open' | 'Overdue' | 'Ongoing' | 'Settled' | 'Advance Credit';
 
 const formatINR = (val: number) =>
   `₹ ${val.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-export function Ledger({
-  customers,
-  invoices,
+const THEME_CLASSES = {
+  blue: {
+    badge: 'bg-blue-100 text-blue-800',
+    primaryBtn: 'bg-[#3b82f6] hover:bg-[#2563eb] text-white shadow-md shadow-blue-600/20',
+    tabActive: 'bg-[#3b82f6] text-white shadow-xs',
+    advanceLabel: 'text-blue-600',
+    advanceValue: 'text-blue-700',
+    focusInput: 'focus:ring-blue-500/20 focus:border-blue-500',
+    focusRing: 'focus:ring-blue-500/20',
+    payActionBtn: 'bg-blue-50 hover:bg-blue-100 text-blue-700',
+    mobilePayBtn: 'bg-blue-600 text-white',
+    proofChip: 'bg-blue-50 text-blue-700 border border-blue-200',
+    proofEyeHover: 'hover:bg-blue-50 hover:text-blue-700',
+    proofEyeIcon: 'text-blue-600',
+    editIconHover: 'hover:text-blue-600 hover:bg-blue-50',
+    modalIcon: 'text-[#3b82f6]',
+    summaryBox: 'bg-blue-50/60 border border-blue-200/80',
+    summaryLabel: 'text-blue-700',
+    fillNextBtn: 'bg-white border border-blue-200 text-blue-700 hover:bg-blue-100',
+    fillFullBtn: 'bg-blue-600 text-white hover:bg-blue-700',
+    addIdBtn: 'hover:border-blue-400 text-blue-700',
+    uploadHover: 'hover:border-blue-500 hover:text-blue-700',
+    docNumText: 'text-blue-600',
+    breakdownBadge: 'bg-blue-100 text-blue-800',
+    creditCardBox: 'bg-blue-50/70 border border-blue-200',
+    creditCardLabel: 'text-blue-700',
+    creditCardValue: 'text-blue-900',
+  },
+  emerald: {
+    badge: 'bg-emerald-100 text-emerald-800',
+    primaryBtn: 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/20',
+    tabActive: 'bg-emerald-600 text-white shadow-xs',
+    advanceLabel: 'text-teal-600',
+    advanceValue: 'text-teal-700',
+    focusInput: 'focus:ring-emerald-500/20 focus:border-emerald-500',
+    focusRing: 'focus:ring-emerald-500/20',
+    payActionBtn: 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700',
+    mobilePayBtn: 'bg-emerald-600 text-white',
+    proofChip: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
+    proofEyeHover: 'hover:bg-emerald-50 hover:text-emerald-700',
+    proofEyeIcon: 'text-emerald-600',
+    editIconHover: 'hover:text-emerald-600 hover:bg-emerald-50',
+    modalIcon: 'text-emerald-600',
+    summaryBox: 'bg-emerald-50/60 border border-emerald-200/80',
+    summaryLabel: 'text-emerald-700',
+    fillNextBtn: 'bg-white border border-emerald-200 text-emerald-700 hover:bg-emerald-100',
+    fillFullBtn: 'bg-emerald-600 text-white hover:bg-emerald-700',
+    addIdBtn: 'hover:border-emerald-400 text-emerald-700',
+    uploadHover: 'hover:border-emerald-500 hover:text-emerald-700',
+    docNumText: 'text-emerald-700',
+    breakdownBadge: 'bg-emerald-100 text-emerald-800',
+    creditCardBox: 'bg-teal-50/70 border border-teal-200',
+    creditCardLabel: 'text-teal-700',
+    creditCardValue: 'text-teal-900',
+  },
+  indigo: {
+    badge: 'bg-indigo-100 text-indigo-800',
+    primaryBtn: 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-600/20',
+    tabActive: 'bg-indigo-600 text-white shadow-xs',
+    advanceLabel: 'text-indigo-600',
+    advanceValue: 'text-indigo-700',
+    focusInput: 'focus:ring-indigo-500/20 focus:border-indigo-500',
+    focusRing: 'focus:ring-indigo-500/20',
+    payActionBtn: 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700',
+    mobilePayBtn: 'bg-indigo-600 text-white',
+    proofChip: 'bg-indigo-50 text-indigo-700 border border-indigo-200',
+    proofEyeHover: 'hover:bg-indigo-50 hover:text-indigo-700',
+    proofEyeIcon: 'text-indigo-600',
+    editIconHover: 'hover:text-indigo-600 hover:bg-indigo-50',
+    modalIcon: 'text-indigo-600',
+    summaryBox: 'bg-indigo-50/60 border border-indigo-200/80',
+    summaryLabel: 'text-indigo-700',
+    fillNextBtn: 'bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-100',
+    fillFullBtn: 'bg-indigo-600 text-white hover:bg-indigo-700',
+    addIdBtn: 'hover:border-indigo-400 text-indigo-700',
+    uploadHover: 'hover:border-indigo-500 hover:text-indigo-700',
+    docNumText: 'text-indigo-600',
+    breakdownBadge: 'bg-indigo-100 text-indigo-800',
+    creditCardBox: 'bg-indigo-50/70 border border-indigo-200',
+    creditCardLabel: 'text-indigo-700',
+    creditCardValue: 'text-indigo-900',
+  },
+  amber: {
+    badge: 'bg-amber-100 text-amber-800',
+    primaryBtn: 'bg-amber-600 hover:bg-amber-700 text-white shadow-md shadow-amber-600/20',
+    tabActive: 'bg-amber-600 text-white shadow-xs',
+    advanceLabel: 'text-amber-600',
+    advanceValue: 'text-amber-700',
+    focusInput: 'focus:ring-amber-500/20 focus:border-amber-500',
+    focusRing: 'focus:ring-amber-500/20',
+    payActionBtn: 'bg-amber-50 hover:bg-amber-100 text-amber-700',
+    mobilePayBtn: 'bg-amber-600 text-white',
+    proofChip: 'bg-amber-50 text-amber-700 border border-amber-200',
+    proofEyeHover: 'hover:bg-amber-50 hover:text-amber-700',
+    proofEyeIcon: 'text-amber-600',
+    editIconHover: 'hover:text-amber-600 hover:bg-amber-50',
+    modalIcon: 'text-amber-600',
+    summaryBox: 'bg-amber-50/60 border border-amber-200/80',
+    summaryLabel: 'text-amber-700',
+    fillNextBtn: 'bg-white border border-amber-200 text-amber-700 hover:bg-amber-100',
+    fillFullBtn: 'bg-amber-600 text-white hover:bg-amber-700',
+    addIdBtn: 'hover:border-amber-400 text-amber-700',
+    uploadHover: 'hover:border-amber-500 hover:text-amber-700',
+    docNumText: 'text-amber-700',
+    breakdownBadge: 'bg-amber-100 text-amber-800',
+    creditCardBox: 'bg-amber-50/70 border border-amber-200',
+    creditCardLabel: 'text-amber-700',
+    creditCardValue: 'text-amber-900',
+  },
+} as const;
+
+export function EntityLedger({
+  entities,
   payments,
   deletedPayments = [],
   currentUser = null,
   companyId,
+  copy,
+  onLoadPaymentFile,
   onSavePayment,
   onDeletePayment,
   onRestorePayment,
   onPermanentDeletePayment,
-}: LedgerProps) {
+}: EntityLedgerProps) {
+  const theme = THEME_CLASSES[copy.accent];
   const isAdmin = isUserAdmin(currentUser);
-  const canUpdate = canUserUpdate(currentUser, 'ledger');
-  const canDelete = canUserDelete(currentUser, 'ledger');
-  const canExport = canUserExport(currentUser, 'ledger');
+  const canUpdate = canUserUpdate(currentUser, copy.permissionModule);
+  const canDelete = canUserDelete(currentUser, copy.permissionModule);
+  const canExport = canUserExport(currentUser, copy.permissionModule);
 
-  // View Switcher
-  const [viewMode, setViewMode] = useState<LedgerViewMode>('customers');
+  const [viewMode, setViewMode] = useState<LedgerViewMode>('entities');
 
-  // Customer Cycles Filter & Sort States
-  const [custSearch, setCustSearch] = useState('');
+  // Entity Cycles Filter & Sort States
+  const [entitySearch, setEntitySearch] = useState('');
   const [cycleFilter, setCycleFilter] = useState<CycleFilterStatus>('All');
-  const [custDateFrom, setCustDateFrom] = useState('');
-  const [custDateTo, setCustDateTo] = useState('');
-  const [custSortField, setCustSortField] = useState<CustomerSortField>('dueDate');
-  const [custSortDir, setCustSortDir] = useState<'asc' | 'desc'>('asc');
+  const [entityDateFrom, setEntityDateFrom] = useState('');
+  const [entityDateTo, setEntityDateTo] = useState('');
+  const [entitySortField, setEntitySortField] = useState<EntitySortField>('dueDate');
+  const [entitySortDir, setEntitySortDir] = useState<'asc' | 'desc'>('asc');
 
   // Payments List Filter & Sort States
   const [paySearch, setPaySearch] = useState('');
@@ -100,13 +301,13 @@ export function Ledger({
   const [paySortField, setPaySortField] = useState<PaymentSortField>('date');
   const [paySortDir, setPaySortDir] = useState<'asc' | 'desc'>('desc');
 
-  // Customer Breakdown Modal
-  const [selectedCustomerKey, setSelectedCustomerKey] = useState<string | null>(null);
+  // Entity Breakdown Modal
+  const [selectedEntityKey, setSelectedEntityKey] = useState<string | null>(null);
 
   // Record / Edit Payment Modal State
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
-  const [editingPayment, setEditingPayment] = useState<CustomerPayment | null>(null);
-  const [formCustomerKey, setFormCustomerKey] = useState('');
+  const [editingPayment, setEditingPayment] = useState<NormalizedLedgerPayment | null>(null);
+  const [formEntityKey, setFormEntityKey] = useState('');
   const [formAmount, setFormAmount] = useState('');
   const [formPaymentDate, setFormPaymentDate] = useState(getLocalTodayYMD());
   const [formPaymentMode, setFormPaymentMode] = useState('Net Banking');
@@ -121,88 +322,79 @@ export function Ledger({
   const [paymentFormError, setPaymentFormError] = useState('');
 
   // Proof Document Preview Modal
-  const [previewPaymentDoc, setPreviewPaymentDoc] = useState<CustomerPayment | null>(null);
+  const [previewPaymentDoc, setPreviewPaymentDoc] = useState<NormalizedLedgerPayment | null>(null);
   const [isLoadingDoc, setIsLoadingDoc] = useState(false);
-
-  // Core FIFO Ledger Calculation
-  const { ledgers } = useMemo(
-    () => computeAllCustomerLedgers(customers, invoices, payments),
-    [customers, invoices, payments]
-  );
 
   // Global KPI Totals
   const kpi = useMemo(() => {
     let totalDue = 0;
     let totalOverdue = 0;
-    let overdueCustomers = 0;
-    let totalCollected = 0;
+    let overdueEntities = 0;
+    let totalPaid = 0;
     let totalAdvance = 0;
     let ongoingCount = 0;
 
-    for (const l of ledgers) {
-      totalDue += l.totalDue;
-      totalOverdue += l.overdueAmount;
-      totalCollected += l.totalPaid;
-      totalAdvance += l.advanceCredit;
-      if (l.maxDelayDays > 0 || l.overdueAmount > 0.01) overdueCustomers++;
-      if (l.totalDue > 0.01) ongoingCount++;
+    for (const e of entities) {
+      totalDue += e.totalDue;
+      totalOverdue += e.overdueAmount;
+      totalPaid += e.totalPaid;
+      totalAdvance += e.advanceCredit;
+      if (e.maxDelayDays > 0 || e.overdueAmount > 0.01) overdueEntities++;
+      if (e.totalDue > 0.01) ongoingCount++;
     }
 
     return {
       totalDue,
       totalOverdue,
-      overdueCustomers,
-      totalCollected,
+      overdueEntities,
+      totalPaid,
       totalAdvance,
       ongoingCount,
     };
-  }, [ledgers]);
+  }, [entities]);
 
-  // Customer selector options (includes registered customers + any historical invoice/payment names)
-  const customerSelectorOptions = useMemo(() => {
-    return [...ledgers].sort((a, b) => a.customerName.localeCompare(b.customerName));
-  }, [ledgers]);
-
-  const selectedFormLedger = useMemo(
-    () => ledgers.find((l) => l.customerKey === formCustomerKey) || null,
-    [ledgers, formCustomerKey]
+  const entitySelectorOptions = useMemo(
+    () => [...entities].sort((a, b) => a.entityName.localeCompare(b.entityName)),
+    [entities]
   );
 
-  const selectedBreakdownLedger = useMemo(
-    () => (selectedCustomerKey ? ledgers.find((l) => l.customerKey === selectedCustomerKey) || null : null),
-    [ledgers, selectedCustomerKey]
+  const selectedFormEntity = useMemo(
+    () => entities.find((e) => e.entityKey === formEntityKey) || null,
+    [entities, formEntityKey]
   );
 
-  // Filtered & Sorted Customer Cycles
-  const filteredLedgers = useMemo(() => {
-    const q = custSearch.trim().toLowerCase();
+  const selectedBreakdownEntity = useMemo(
+    () => (selectedEntityKey ? entities.find((e) => e.entityKey === selectedEntityKey) || null : null),
+    [entities, selectedEntityKey]
+  );
 
-    const filtered = ledgers.filter((l) => {
-      // Only hide customers with zero activity unless searched or All explicitly includes registered?
-      // Actually showing customers with invoices/payments or matching search keeps the ledger clean;
-      // If user wants to see open/pending cycles, they can filter cleanly. Show customers with any invoices/payments OR matching search.
-      const hasActivity = l.totalInvoicesCount > 0 || l.totalPaid > 0;
+  // Filtered & Sorted Entity Cycles
+  const filteredEntities = useMemo(() => {
+    const q = entitySearch.trim().toLowerCase();
+
+    const filtered = entities.filter((e) => {
+      const hasActivity = e.totalDocsCount > 0 || e.totalPaid > 0;
       if (!q && cycleFilter === 'All' && !hasActivity) {
         return false;
       }
 
       if (q) {
-        const matchName = l.customerName.toLowerCase().includes(q);
-        const matchGstin = (l.gstin || '').toLowerCase().includes(q);
+        const matchName = e.entityName.toLowerCase().includes(q);
+        const matchGstin = (e.gstin || '').toLowerCase().includes(q);
         if (!matchName && !matchGstin) return false;
       }
 
       if (cycleFilter === 'Open') {
-        if (l.totalDue <= 0.01) return false;
-      } else if (cycleFilter !== 'All' && l.cycleStatus !== cycleFilter) {
+        if (e.totalDue <= 0.01) return false;
+      } else if (cycleFilter !== 'All' && e.cycleStatus !== cycleFilter) {
         return false;
       }
 
-      if (custDateFrom || custDateTo) {
-        const refDate = l.nextDueDate || l.latestPaymentDate;
+      if (entityDateFrom || entityDateTo) {
+        const refDate = e.nextDueDate || e.latestPaymentDate;
         if (!refDate) return false;
-        if (custDateFrom && refDate < custDateFrom) return false;
-        if (custDateTo && refDate > custDateTo) return false;
+        if (entityDateFrom && refDate < entityDateFrom) return false;
+        if (entityDateTo && refDate > entityDateTo) return false;
       }
 
       return true;
@@ -210,33 +402,33 @@ export function Ledger({
 
     return filtered.sort((a, b) => {
       let cmp = 0;
-      if (custSortField === 'dueDate') {
-        // Put items with a nextDueDate before settled ones when ascending
-        if (!a.nextDueDate && !b.nextDueDate) cmp = a.customerName.localeCompare(b.customerName);
+      if (entitySortField === 'dueDate') {
+        if (!a.nextDueDate && !b.nextDueDate) cmp = a.entityName.localeCompare(b.entityName);
         else if (!a.nextDueDate) cmp = 1;
         else if (!b.nextDueDate) cmp = -1;
         else cmp = a.nextDueDate.localeCompare(b.nextDueDate);
-        return custSortDir === 'asc' ? cmp : -cmp;
+        return entitySortDir === 'asc' ? cmp : -cmp;
       }
-      if (custSortField === 'dueAmount') {
+      if (entitySortField === 'dueAmount') {
         cmp = a.totalDue - b.totalDue;
-      } else if (custSortField === 'delayDays') {
+      } else if (entitySortField === 'delayDays') {
         cmp = a.maxDelayDays - b.maxDelayDays;
-      } else if (custSortField === 'totalPaid') {
+      } else if (entitySortField === 'totalPaid') {
         cmp = a.totalPaid - b.totalPaid;
       } else {
-        cmp = a.customerName.localeCompare(b.customerName);
+        cmp = a.entityName.localeCompare(b.entityName);
       }
-      return custSortDir === 'asc' ? cmp : -cmp;
+      return entitySortDir === 'asc' ? cmp : -cmp;
     });
-  }, [ledgers, custSearch, cycleFilter, custDateFrom, custDateTo, custSortField, custSortDir]);
+  }, [entities, entitySearch, cycleFilter, entityDateFrom, entityDateTo, entitySortField, entitySortDir]);
 
   // Filtered & Sorted Payments List
   const filteredPayments = useMemo(() => {
     const q = paySearch.trim().toLowerCase();
     const filtered = payments.filter((p) => {
       if (q) {
-        const matchCust = (p.customerName || '').toLowerCase().includes(q);
+        const matchEntity = (p.entityName || '').toLowerCase().includes(q);
+        const matchGstin = (p.entityGstin || '').toLowerCase().includes(q);
         const matchMode = (p.paymentMode || '').toLowerCase().includes(q);
         const matchNotes = (p.notes || '').toLowerCase().includes(q);
         const matchIds = (p.proofIds || []).some(
@@ -244,7 +436,7 @@ export function Ledger({
             (id.label || '').toLowerCase().includes(q) ||
             (id.number || '').toLowerCase().includes(q)
         );
-        if (!matchCust && !matchMode && !matchNotes && !matchIds) return false;
+        if (!matchEntity && !matchGstin && !matchMode && !matchNotes && !matchIds) return false;
       }
 
       if (payDateFrom && p.paymentDate < payDateFrom) return false;
@@ -261,23 +453,25 @@ export function Ledger({
       } else if (paySortField === 'amount') {
         cmp = (Number(a.amount) || 0) - (Number(b.amount) || 0);
       } else {
-        cmp = (a.customerName || '').localeCompare(b.customerName || '');
+        cmp = (a.entityName || '').localeCompare(b.entityName || '');
       }
       return paySortDir === 'asc' ? cmp : -cmp;
     });
   }, [payments, paySearch, payDateFrom, payDateTo, paySortField, paySortDir]);
 
-  // Open Record Payment Modal
-  const openRecordPaymentModal = (prefillCustomerKey?: string, paymentToEdit?: CustomerPayment) => {
+  const openRecordPaymentModal = (prefillEntityKey?: string, paymentToEdit?: NormalizedLedgerPayment) => {
     setPaymentFormError('');
     if (paymentToEdit) {
       setEditingPayment(paymentToEdit);
-      const matched = ledgers.find(
-        (l) =>
-          (paymentToEdit.customerId && l.customerId === paymentToEdit.customerId) ||
-          l.customerName.toLowerCase() === paymentToEdit.customerName.toLowerCase()
+      const matched = entities.find(
+        (e) =>
+          (paymentToEdit.entityId && e.entityId === paymentToEdit.entityId) ||
+          (paymentToEdit.entityGstin &&
+            e.gstin &&
+            e.gstin.toUpperCase() === paymentToEdit.entityGstin.toUpperCase()) ||
+          e.entityName.toLowerCase() === paymentToEdit.entityName.toLowerCase()
       );
-      setFormCustomerKey(matched?.customerKey || '');
+      setFormEntityKey(matched?.entityKey || '');
       setFormAmount(String(paymentToEdit.amount));
       setFormPaymentDate(paymentToEdit.paymentDate || getLocalTodayYMD());
       setFormPaymentMode(paymentToEdit.paymentMode || 'Net Banking');
@@ -299,7 +493,7 @@ export function Ledger({
           name: paymentToEdit.file_name,
           type: paymentToEdit.file_type || 'application/pdf',
         });
-        loadCustomerPaymentFile(paymentToEdit.id, companyId).then((file) => {
+        onLoadPaymentFile(paymentToEdit.id, companyId).then((file) => {
           if (file?.file_data) {
             setFormAttachedFile({
               data: file.file_data,
@@ -313,7 +507,7 @@ export function Ledger({
       }
     } else {
       setEditingPayment(null);
-      setFormCustomerKey(prefillCustomerKey || '');
+      setFormEntityKey(prefillEntityKey || '');
       setFormAmount('');
       setFormPaymentDate(getLocalTodayYMD());
       setFormPaymentMode('Net Banking');
@@ -329,7 +523,9 @@ export function Ledger({
   };
 
   const handleRemoveProofIdRow = (idx: number) => {
-    setFormProofIds((prev) => (prev.length === 1 ? [{ label: '', number: '' }] : prev.filter((_, i) => i !== idx)));
+    setFormProofIds((prev) =>
+      prev.length === 1 ? [{ label: '', number: '' }] : prev.filter((_, i) => i !== idx)
+    );
   };
 
   const handleProofIdChange = (idx: number, field: keyof PaymentProofId, val: string) => {
@@ -340,9 +536,9 @@ export function Ledger({
     e.preventDefault();
     setPaymentFormError('');
 
-    const targetLedger = ledgers.find((l) => l.customerKey === formCustomerKey);
-    if (!targetLedger) {
-      setPaymentFormError('Please select a customer.');
+    const targetEntity = entities.find((ent) => ent.entityKey === formEntityKey);
+    if (!targetEntity) {
+      setPaymentFormError(`Please select a ${copy.entitySingular.toLowerCase()}.`);
       return;
     }
 
@@ -354,11 +550,12 @@ export function Ledger({
 
     setIsSavingPayment(true);
     try {
-      const payload: CustomerPayment = {
+      const payload: NormalizedLedgerPayment = {
         id: editingPayment?.id || `new-${Date.now()}`,
         companyId,
-        customerId: targetLedger.customerId,
-        customerName: targetLedger.customerName,
+        entityId: targetEntity.entityId,
+        entityName: targetEntity.entityName,
+        entityGstin: targetEntity.gstin || undefined,
         amount: parsedAmount,
         paymentDate: formPaymentDate || getLocalTodayYMD(),
         paymentMode: formPaymentMode,
@@ -369,7 +566,7 @@ export function Ledger({
         file_type: formAttachedFile?.type || undefined,
         createdAt: editingPayment?.createdAt,
       };
-      await onSavePayment(payload);
+      await onSavePayment(payload, targetEntity);
       setIsPaymentModalOpen(false);
     } catch (err: any) {
       setPaymentFormError(err.message || 'Failed to save payment.');
@@ -378,12 +575,12 @@ export function Ledger({
     }
   };
 
-  const handleOpenProofPreview = async (payment: CustomerPayment) => {
+  const handleOpenProofPreview = async (payment: NormalizedLedgerPayment) => {
     setPreviewPaymentDoc(payment);
     if (payment.file_data) return;
     setIsLoadingDoc(true);
     try {
-      const file = await loadCustomerPaymentFile(payment.id, companyId);
+      const file = await onLoadPaymentFile(payment.id, companyId);
       if (file?.file_data) {
         setPreviewPaymentDoc({
           ...payment,
@@ -411,44 +608,44 @@ export function Ledger({
     URL.revokeObjectURL(url);
   };
 
-  const handleExportClientsCSV = () => {
-    if (filteredLedgers.length === 0) {
-      alert('No customer ledger rows match your filters to export.');
+  const handleExportEntitiesCSV = () => {
+    if (filteredEntities.length === 0) {
+      alert(`No ${copy.entitySingular.toLowerCase()} ledger rows match your filters to export.`);
       return;
     }
     const headers = [
-      'Customer Name',
+      `${copy.entitySingular} Name`,
       'GSTIN',
       'Cycle Status',
-      'Total Invoiced',
+      copy.totalBilledLabel,
       'Total Paid',
       'Balance Due',
       'Overdue Amount',
       'Max Delay (Days)',
       'Next Due Date',
       'Advance Credit',
-      'Open Invoices',
-      'Partial Invoices',
-      'Settled Invoices',
+      `Open ${copy.docPlural}`,
+      `Partial ${copy.docPlural}`,
+      `Settled ${copy.docPlural}`,
       'Last Payment Date',
     ];
-    const rows = filteredLedgers.map((l) => [
-      l.customerName,
-      l.gstin || '',
-      l.cycleStatus,
-      l.totalInvoiced.toFixed(2),
-      l.totalPaid.toFixed(2),
-      l.totalDue.toFixed(2),
-      l.overdueAmount.toFixed(2),
-      l.maxDelayDays,
-      l.nextDueDate || 'Settled',
-      l.advanceCredit.toFixed(2),
-      l.openInvoicesCount,
-      l.partialInvoicesCount,
-      l.settledInvoicesCount,
-      l.latestPaymentDate || '',
+    const rows = filteredEntities.map((e) => [
+      e.entityName,
+      e.gstin || '',
+      e.cycleStatus,
+      e.totalBilled.toFixed(2),
+      e.totalPaid.toFixed(2),
+      e.totalDue.toFixed(2),
+      e.overdueAmount.toFixed(2),
+      e.maxDelayDays,
+      e.nextDueDate || 'Settled',
+      e.advanceCredit.toFixed(2),
+      e.openDocsCount,
+      e.partialDocsCount,
+      e.settledDocsCount,
+      e.latestPaymentDate || '',
     ]);
-    downloadCsv(`billhive_customer_ledger_${getLocalTodayYMD()}.csv`, headers, rows);
+    downloadCsv(`${copy.clientsCsvPrefix}${getLocalTodayYMD()}.csv`, headers, rows);
   };
 
   const handleExportPaymentsCSV = () => {
@@ -458,7 +655,7 @@ export function Ledger({
     }
     const headers = [
       'Payment Date',
-      'Customer Name',
+      `${copy.entitySingular} Name`,
       'Amount',
       'Payment Mode',
       'Proof IDs',
@@ -467,14 +664,14 @@ export function Ledger({
     ];
     const rows = filteredPayments.map((p) => [
       p.paymentDate,
-      p.customerName,
+      p.entityName,
       Number(p.amount).toFixed(2),
       p.paymentMode || '',
       (p.proofIds || []).map((id) => `${id.label || 'ID'}: ${id.number}`).join(' | '),
       p.file_name || 'None',
       p.notes || '',
     ]);
-    downloadCsv(`billhive_payments_list_${getLocalTodayYMD()}.csv`, headers, rows);
+    downloadCsv(`${copy.paymentsCsvPrefix}${getLocalTodayYMD()}.csv`, headers, rows);
   };
 
   const applyPayQuickDate = (preset: 'thisMonth' | 'lastMonth' | 'thisFY' | 'clear') => {
@@ -504,8 +701,8 @@ export function Ledger({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-xs">
         <div>
           <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 bg-blue-100 text-blue-800 text-[10px] font-extrabold uppercase rounded-full">
-              Receivables Ledger
+            <span className={`px-2.5 py-0.5 text-[10px] font-extrabold uppercase rounded-full ${theme.badge}`}>
+              {copy.headerBadge}
             </span>
             {viewMode === 'deleted' && (
               <span className="px-2.5 py-0.5 bg-rose-100 text-rose-800 text-[10px] font-extrabold uppercase rounded-full">
@@ -514,23 +711,21 @@ export function Ledger({
             )}
           </div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mt-1">
-            Payment Ledger & Due Tracking
+            {copy.headerTitle}
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Track customer balances, FIFO nearest-due invoice balancing, payment proofs, and overdue delays.
-          </p>
+          <p className="text-xs text-slate-500 mt-0.5">{copy.headerSubtitle}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {canExport && viewMode === 'customers' && (
+          {canExport && viewMode === 'entities' && (
             <button
               type="button"
-              onClick={handleExportClientsCSV}
+              onClick={handleExportEntitiesCSV}
               className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
-              title="Export filtered customer cycles to CSV"
+              title={`Export filtered ${copy.entityPlural.toLowerCase()} to CSV`}
             >
               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Export Clients CSV</span>
+              <span>{copy.exportEntitiesLabel}</span>
             </button>
           )}
 
@@ -542,7 +737,7 @@ export function Ledger({
               title="Export filtered payments list to CSV"
             >
               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Export Payments CSV</span>
+              <span>{copy.exportPaymentsLabel}</span>
             </button>
           )}
 
@@ -550,7 +745,7 @@ export function Ledger({
             <button
               type="button"
               onClick={() => openRecordPaymentModal()}
-              className="px-4 py-2 bg-[#3b82f6] hover:bg-[#2563eb] text-white text-xs font-extrabold rounded-xl shadow-md shadow-blue-600/20 transition-all cursor-pointer flex items-center gap-1.5"
+              className={`px-4 py-2 text-xs font-extrabold rounded-xl transition-all cursor-pointer flex items-center gap-1.5 ${theme.primaryBtn}`}
             >
               <Plus className="w-4 h-4" />
               <span>Record Payment</span>
@@ -563,13 +758,14 @@ export function Ledger({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
           <span className="text-[10px] font-extrabold text-amber-600 uppercase tracking-wider">
-            Total Receivable Due
+            {copy.kpiDueLabel}
           </span>
           <p className="text-lg sm:text-xl font-black text-slate-900 mt-1 font-mono">
             {formatINR(kpi.totalDue)}
           </p>
           <span className="text-[10px] text-slate-500">
-            {kpi.ongoingCount} Customer{kpi.ongoingCount === 1 ? '' : 's'} with open cycles
+            {kpi.ongoingCount} {copy.entitySingular}
+            {kpi.ongoingCount === 1 ? '' : 's'} with open cycles
           </span>
         </div>
 
@@ -581,45 +777,48 @@ export function Ledger({
             {formatINR(kpi.totalOverdue)}
           </p>
           <span className="text-[10px] text-rose-600 font-semibold">
-            {kpi.overdueCustomers} Delayed Customer{kpi.overdueCustomers === 1 ? '' : 's'}
+            {kpi.overdueEntities} Delayed {copy.entitySingular}
+            {kpi.overdueEntities === 1 ? '' : 's'}
           </span>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
           <span className="text-[10px] font-extrabold text-emerald-600 uppercase tracking-wider">
-            Total Payments Collected
+            {copy.kpiPaidLabel}
           </span>
           <p className="text-lg sm:text-xl font-black text-emerald-700 mt-1 font-mono">
-            {formatINR(kpi.totalCollected)}
+            {formatINR(kpi.totalPaid)}
           </p>
           <span className="text-[10px] text-slate-500">{payments.length} Recorded Payment(s)</span>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-          <span className="text-[10px] font-extrabold text-blue-600 uppercase tracking-wider">
+          <span className={`text-[10px] font-extrabold uppercase tracking-wider ${theme.advanceLabel}`}>
             Advance / Credit Held
           </span>
-          <p className="text-lg sm:text-xl font-black text-blue-700 mt-1 font-mono">
+          <p className={`text-lg sm:text-xl font-black mt-1 font-mono ${theme.advanceValue}`}>
             {formatINR(kpi.totalAdvance)}
           </p>
-          <span className="text-[10px] text-slate-400">Auto-applies to next invoice</span>
+          <span className="text-[10px] text-slate-400">{copy.kpiAdvanceHint}</span>
         </div>
       </div>
 
       {/* View Mode Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex bg-white p-1 rounded-xl border border-slate-200 shadow-xs">
+        <div className="inline-flex flex-wrap bg-white p-1 rounded-xl border border-slate-200 shadow-xs gap-1">
           <button
             type="button"
-            onClick={() => setViewMode('customers')}
+            onClick={() => setViewMode('entities')}
             className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-              viewMode === 'customers'
-                ? 'bg-[#3b82f6] text-white shadow-xs'
+              viewMode === 'entities'
+                ? theme.tabActive
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
             <Users className="w-3.5 h-3.5" />
-            <span>Customer Payment Cycles ({filteredLedgers.length})</span>
+            <span>
+              {copy.entitySingular} Payment Cycles ({filteredEntities.length})
+            </span>
           </button>
 
           <button
@@ -627,7 +826,7 @@ export function Ledger({
             onClick={() => setViewMode('payments')}
             className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
               viewMode === 'payments'
-                ? 'bg-[#3b82f6] text-white shadow-xs'
+                ? theme.tabActive
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
@@ -653,22 +852,21 @@ export function Ledger({
       </div>
 
       {/* =================================================================
-          VIEW 1: CUSTOMER PAYMENT CYCLES
+          VIEW 1: ENTITY PAYMENT CYCLES
          ================================================================= */}
-      {viewMode === 'customers' && (
+      {viewMode === 'entities' && (
         <>
-          {/* Filter & Sort Toolbar */}
           <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {/* Customer Search */}
+              {/* Entity Search */}
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                 <input
                   type="text"
-                  value={custSearch}
-                  onChange={(e) => setCustSearch(e.target.value)}
-                  placeholder="Search customer name or GSTIN..."
-                  className="w-full text-xs pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white"
+                  value={entitySearch}
+                  onChange={(e) => setEntitySearch(e.target.value)}
+                  placeholder={`Search ${copy.entitySingular.toLowerCase()} name or GSTIN...`}
+                  className={`w-full text-xs pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:bg-white ${theme.focusInput}`}
                 />
               </div>
 
@@ -677,9 +875,9 @@ export function Ledger({
                 <select
                   value={cycleFilter}
                   onChange={(e) => setCycleFilter(e.target.value as CycleFilterStatus)}
-                  className="w-full text-xs px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                  className={`w-full text-xs px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 ${theme.focusRing}`}
                 >
-                  <option value="All">All Customers & Cycles</option>
+                  <option value="All">All {copy.entityPlural} &amp; Cycles</option>
                   <option value="Open">Open / Pending Cycles (Due &gt; ₹0)</option>
                   <option value="Overdue">Overdue Only (Delayed)</option>
                   <option value="Ongoing">Ongoing (Not Overdue)</option>
@@ -689,60 +887,60 @@ export function Ledger({
               </div>
 
               {/* Due Date Range Filter */}
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-2 gap-1.5 min-w-0">
                 <input
                   type="date"
-                  value={custDateFrom}
-                  onChange={(e) => setCustDateFrom(e.target.value)}
-                  className="w-full text-[11px] px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-xl"
+                  value={entityDateFrom}
+                  onChange={(e) => setEntityDateFrom(e.target.value)}
+                  className="w-full min-w-0 text-[11px] px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-xl"
                   title="Due Date From"
                 />
                 <input
                   type="date"
-                  value={custDateTo}
-                  onChange={(e) => setCustDateTo(e.target.value)}
-                  className="w-full text-[11px] px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-xl"
+                  value={entityDateTo}
+                  onChange={(e) => setEntityDateTo(e.target.value)}
+                  className="w-full min-w-0 text-[11px] px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-xl"
                   title="Due Date To"
                 />
               </div>
 
               {/* Sort Controls */}
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 min-w-0">
                 <select
-                  value={custSortField}
-                  onChange={(e) => setCustSortField(e.target.value as CustomerSortField)}
-                  className="flex-1 text-xs px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                  value={entitySortField}
+                  onChange={(e) => setEntitySortField(e.target.value as EntitySortField)}
+                  className={`flex-1 min-w-0 text-xs px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 ${theme.focusRing}`}
                 >
                   <option value="dueDate">Sort: Next Due Date</option>
                   <option value="dueAmount">Sort: Balance Due Amount</option>
                   <option value="delayDays">Sort: Delay Days</option>
                   <option value="totalPaid">Sort: Total Paid</option>
-                  <option value="name">Sort: Customer Name</option>
+                  <option value="name">Sort: {copy.entitySingular} Name</option>
                 </select>
                 <button
                   type="button"
-                  onClick={() => setCustSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}
-                  className="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
-                  title={custSortDir === 'asc' ? 'Ascending' : 'Descending'}
+                  onClick={() => setEntitySortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}
+                  className="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1 flex-shrink-0 cursor-pointer"
+                  title={entitySortDir === 'asc' ? 'Ascending' : 'Descending'}
                 >
                   <ArrowDownUp className="w-3.5 h-3.5" />
-                  <span className="uppercase text-[10px]">{custSortDir}</span>
+                  <span className="uppercase text-[10px]">{entitySortDir}</span>
                 </button>
               </div>
             </div>
 
-            {(custSearch || cycleFilter !== 'All' || custDateFrom || custDateTo) && (
+            {(entitySearch || cycleFilter !== 'All' || entityDateFrom || entityDateTo) && (
               <div className="flex items-center justify-between pt-1 text-xs">
                 <span className="text-[11px] text-slate-400">
-                  Showing {filteredLedgers.length} customer record(s)
+                  Showing {filteredEntities.length} {copy.entitySingular.toLowerCase()} record(s)
                 </span>
                 <button
                   type="button"
                   onClick={() => {
-                    setCustSearch('');
+                    setEntitySearch('');
                     setCycleFilter('All');
-                    setCustDateFrom('');
-                    setCustDateTo('');
+                    setEntityDateFrom('');
+                    setEntityDateTo('');
                   }}
                   className="text-rose-600 hover:text-rose-700 font-semibold text-[11px] cursor-pointer"
                 >
@@ -752,15 +950,15 @@ export function Ledger({
             )}
           </div>
 
-          {filteredLedgers.length === 0 ? (
+          {filteredEntities.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center space-y-3">
               <div className="w-12 h-12 bg-slate-100 text-slate-400 rounded-2xl flex items-center justify-center mx-auto">
                 <BookOpen className="w-6 h-6" />
               </div>
-              <h3 className="text-sm font-bold text-slate-700">No Matching Customer Ledger Cycles</h3>
-              <p className="text-xs text-slate-400 max-w-sm mx-auto">
-                Create invoices or record customer payments to track open payment cycles and dues here.
-              </p>
+              <h3 className="text-sm font-bold text-slate-700">
+                No Matching {copy.entitySingular} Ledger Cycles
+              </h3>
+              <p className="text-xs text-slate-400 max-w-sm mx-auto">{copy.emptyEntitiesHint}</p>
             </div>
           ) : (
             <>
@@ -770,9 +968,9 @@ export function Ledger({
                   <table className="w-full text-left text-xs border-collapse">
                     <thead>
                       <tr className="bg-slate-50/80 border-b border-slate-200 text-[10px] font-extrabold uppercase text-slate-500">
-                        <th className="py-3.5 px-4">Customer</th>
+                        <th className="py-3.5 px-4">{copy.entitySingular}</th>
                         <th className="py-3.5 px-4">Cycles</th>
-                        <th className="py-3.5 px-4 text-right">Invoiced / Paid</th>
+                        <th className="py-3.5 px-4 text-right">{copy.billedPaidHeader}</th>
                         <th className="py-3.5 px-4 text-right">Balance Due / Credit</th>
                         <th className="py-3.5 px-4">Next Due &amp; Delay</th>
                         <th className="py-3.5 px-4 text-center">Status</th>
@@ -780,61 +978,61 @@ export function Ledger({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {filteredLedgers.map((l) => (
+                      {filteredEntities.map((e) => (
                         <tr
-                          key={l.customerKey}
+                          key={e.entityKey}
                           className="hover:bg-slate-50/70 transition-colors cursor-pointer"
-                          onClick={() => setSelectedCustomerKey(l.customerKey)}
+                          onClick={() => setSelectedEntityKey(e.entityKey)}
                         >
                           <td className="py-3.5 px-4">
-                            <div className="font-bold text-slate-900">{l.customerName}</div>
-                            {l.gstin && (
-                              <div className="text-[10px] font-mono text-slate-500 mt-0.5">{l.gstin}</div>
+                            <div className="font-bold text-slate-900">{e.entityName}</div>
+                            {e.gstin && (
+                              <div className="text-[10px] font-mono text-slate-500 mt-0.5">{e.gstin}</div>
                             )}
                           </td>
 
                           <td className="py-3.5 px-4 text-slate-600">
                             <div className="font-semibold text-slate-800">
-                              {l.openInvoicesCount} Open / {l.settledInvoicesCount} Settled
+                              {e.openDocsCount} Open / {e.settledDocsCount} Settled
                             </div>
-                            {l.partialInvoicesCount > 0 && (
+                            {e.partialDocsCount > 0 && (
                               <div className="text-[10px] text-amber-700 font-semibold">
-                                {l.partialInvoicesCount} Partially Paid
+                                {e.partialDocsCount} Partially Paid
                               </div>
                             )}
                           </td>
 
                           <td className="py-3.5 px-4 text-right font-mono">
-                            <div className="text-slate-700 font-semibold">{formatINR(l.totalInvoiced)}</div>
-                            <div className="text-[10px] text-emerald-700">Paid: {formatINR(l.totalPaid)}</div>
+                            <div className="text-slate-700 font-semibold">{formatINR(e.totalBilled)}</div>
+                            <div className="text-[10px] text-emerald-700">Paid: {formatINR(e.totalPaid)}</div>
                           </td>
 
                           <td className="py-3.5 px-4 text-right font-mono">
-                            {l.totalDue > 0.01 ? (
-                              <div className="font-extrabold text-slate-900 text-sm">{formatINR(l.totalDue)}</div>
-                            ) : l.advanceCredit > 0.01 ? (
-                              <div className="font-extrabold text-blue-700 text-sm">
-                                +{formatINR(l.advanceCredit)} Credit
+                            {e.totalDue > 0.01 ? (
+                              <div className="font-extrabold text-slate-900 text-sm">{formatINR(e.totalDue)}</div>
+                            ) : e.advanceCredit > 0.01 ? (
+                              <div className={`font-extrabold text-sm ${theme.advanceValue}`}>
+                                +{formatINR(e.advanceCredit)} Credit
                               </div>
                             ) : (
                               <div className="font-bold text-emerald-700">₹ 0.00</div>
                             )}
-                            {l.overdueAmount > 0.01 && (
+                            {e.overdueAmount > 0.01 && (
                               <div className="text-[10px] text-rose-600 font-semibold">
-                                Overdue: {formatINR(l.overdueAmount)}
+                                Overdue: {formatINR(e.overdueAmount)}
                               </div>
                             )}
                           </td>
 
                           <td className="py-3.5 px-4">
-                            {l.nextDueDate ? (
+                            {e.nextDueDate ? (
                               <div>
                                 <div className="font-mono font-semibold text-slate-800">
-                                  {formatDueDateLabel(l.nextDueDate)}
+                                  {formatDueDateLabel(e.nextDueDate)}
                                 </div>
-                                {l.maxDelayDays > 0 ? (
+                                {e.maxDelayDays > 0 ? (
                                   <div className="text-[10px] font-bold text-rose-600">
-                                    Delayed by {l.maxDelayDays} day{l.maxDelayDays === 1 ? '' : 's'}
+                                    Delayed by {e.maxDelayDays} day{e.maxDelayDays === 1 ? '' : 's'}
                                   </div>
                                 ) : (
                                   <div className="text-[10px] text-slate-400">On schedule</div>
@@ -848,27 +1046,27 @@ export function Ledger({
                           <td className="py-3.5 px-4 text-center">
                             <span
                               className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
-                                l.cycleStatus === 'Overdue'
+                                e.cycleStatus === 'Overdue'
                                   ? 'bg-rose-100 text-rose-700'
-                                  : l.cycleStatus === 'Ongoing'
+                                  : e.cycleStatus === 'Ongoing'
                                   ? 'bg-amber-100 text-amber-800'
-                                  : l.cycleStatus === 'Advance Credit'
-                                  ? 'bg-blue-100 text-blue-800'
+                                  : e.cycleStatus === 'Advance Credit'
+                                  ? theme.badge
                                   : 'bg-emerald-100 text-emerald-800'
                               }`}
                             >
-                              {l.cycleStatus}
+                              {e.cycleStatus}
                             </span>
                           </td>
 
                           <td
                             className="py-3.5 px-4 text-right whitespace-nowrap"
-                            onClick={(e) => e.stopPropagation()}
+                            onClick={(ev) => ev.stopPropagation()}
                           >
                             <div className="inline-flex items-center gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => setSelectedCustomerKey(l.customerKey)}
+                                onClick={() => setSelectedEntityKey(e.entityKey)}
                                 className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold rounded-lg cursor-pointer"
                               >
                                 Details
@@ -876,8 +1074,8 @@ export function Ledger({
                               {canUpdate && (
                                 <button
                                   type="button"
-                                  onClick={() => openRecordPaymentModal(l.customerKey)}
-                                  className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-bold rounded-lg cursor-pointer"
+                                  onClick={() => openRecordPaymentModal(e.entityKey)}
+                                  className={`px-2.5 py-1 text-[11px] font-bold rounded-lg cursor-pointer ${theme.payActionBtn}`}
                                 >
                                   + Pay
                                 </button>
@@ -893,29 +1091,29 @@ export function Ledger({
 
               {/* Mobile Cards */}
               <div className="md:hidden space-y-3">
-                {filteredLedgers.map((l) => (
+                {filteredEntities.map((e) => (
                   <div
-                    key={l.customerKey}
-                    onClick={() => setSelectedCustomerKey(l.customerKey)}
+                    key={e.entityKey}
+                    onClick={() => setSelectedEntityKey(e.entityKey)}
                     className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3 cursor-pointer"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <h3 className="font-extrabold text-sm text-slate-900">{l.customerName}</h3>
-                        {l.gstin && <p className="text-[10px] font-mono text-slate-500">{l.gstin}</p>}
+                        <h3 className="font-extrabold text-sm text-slate-900">{e.entityName}</h3>
+                        {e.gstin && <p className="text-[10px] font-mono text-slate-500">{e.gstin}</p>}
                       </div>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
-                          l.cycleStatus === 'Overdue'
+                          e.cycleStatus === 'Overdue'
                             ? 'bg-rose-100 text-rose-700'
-                            : l.cycleStatus === 'Ongoing'
+                            : e.cycleStatus === 'Ongoing'
                             ? 'bg-amber-100 text-amber-800'
-                            : l.cycleStatus === 'Advance Credit'
-                            ? 'bg-blue-100 text-blue-800'
+                            : e.cycleStatus === 'Advance Credit'
+                            ? theme.badge
                             : 'bg-emerald-100 text-emerald-800'
                         }`}
                       >
-                        {l.cycleStatus}
+                        {e.cycleStatus}
                       </span>
                     </div>
 
@@ -923,33 +1121,33 @@ export function Ledger({
                       <div>
                         <span className="text-[10px] text-slate-400 block">Next Due</span>
                         <span className="font-mono font-bold text-slate-800">
-                          {l.nextDueDate ? formatDueDateLabel(l.nextDueDate) : 'No open due'}
+                          {e.nextDueDate ? formatDueDateLabel(e.nextDueDate) : 'No open due'}
                         </span>
-                        {l.maxDelayDays > 0 && (
+                        {e.maxDelayDays > 0 && (
                           <span className="text-[10px] text-rose-600 font-bold block">
-                            Delayed {l.maxDelayDays}d
+                            Delayed {e.maxDelayDays}d
                           </span>
                         )}
                       </div>
                       <div className="text-right font-mono">
                         <span className="text-[10px] text-slate-400 block font-sans">Balance Due</span>
                         <span className="font-extrabold text-slate-900 text-sm">
-                          {l.advanceCredit > 0.01 ? `+${formatINR(l.advanceCredit)} Credit` : formatINR(l.totalDue)}
+                          {e.advanceCredit > 0.01 ? `+${formatINR(e.advanceCredit)} Credit` : formatINR(e.totalDue)}
                         </span>
                         <span className="text-[10px] text-emerald-700 block">
-                          Paid: {formatINR(l.totalPaid)}
+                          Paid: {formatINR(e.totalPaid)}
                         </span>
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between text-xs" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex items-center justify-between text-xs" onClick={(ev) => ev.stopPropagation()}>
                       <span className="text-[11px] text-slate-500">
-                        {l.openInvoicesCount} open • {l.settledInvoicesCount} settled
+                        {e.openDocsCount} open • {e.settledDocsCount} settled
                       </span>
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => setSelectedCustomerKey(l.customerKey)}
+                          onClick={() => setSelectedEntityKey(e.entityKey)}
                           className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg font-semibold"
                         >
                           Breakdown
@@ -957,8 +1155,8 @@ export function Ledger({
                         {canUpdate && (
                           <button
                             type="button"
-                            onClick={() => openRecordPaymentModal(l.customerKey)}
-                            className="px-2.5 py-1 bg-blue-600 text-white rounded-lg font-bold"
+                            onClick={() => openRecordPaymentModal(e.entityKey)}
+                            className={`px-2.5 py-1 rounded-lg font-bold ${theme.mobilePayBtn}`}
                           >
                             + Pay
                           </button>
@@ -978,7 +1176,6 @@ export function Ledger({
          ================================================================= */}
       {viewMode === 'payments' && (
         <>
-          {/* Filter & Sort Toolbar */}
           <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {/* Search */}
@@ -988,8 +1185,8 @@ export function Ledger({
                   type="text"
                   value={paySearch}
                   onChange={(e) => setPaySearch(e.target.value)}
-                  placeholder="Search customer, proof ID, mode..."
-                  className="w-full text-xs pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:bg-white"
+                  placeholder={`Search ${copy.entitySingular.toLowerCase()}, proof ID, mode...`}
+                  className={`w-full text-xs pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:bg-white ${theme.focusInput}`}
                 />
               </div>
 
@@ -1018,20 +1215,20 @@ export function Ledger({
               </div>
 
               {/* Sort */}
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 min-w-0">
                 <select
                   value={paySortField}
                   onChange={(e) => setPaySortField(e.target.value as PaymentSortField)}
-                  className="flex-1 text-xs px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                  className={`flex-1 min-w-0 text-xs px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 ${theme.focusRing}`}
                 >
                   <option value="date">Sort: Payment Date</option>
                   <option value="amount">Sort: Amount</option>
-                  <option value="name">Sort: Customer Name</option>
+                  <option value="name">Sort: {copy.entitySingular} Name</option>
                 </select>
                 <button
                   type="button"
                   onClick={() => setPaySortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}
-                  className="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1 flex-shrink-0 cursor-pointer"
                   title={paySortDir === 'asc' ? 'Ascending' : 'Descending'}
                 >
                   <ArrowDownUp className="w-3.5 h-3.5" />
@@ -1089,14 +1286,14 @@ export function Ledger({
               <h3 className="text-sm font-bold text-slate-700">No Payments Found</h3>
               <p className="text-xs text-slate-400 max-w-sm mx-auto">
                 {payments.length === 0
-                  ? 'Record your first customer payment to begin FIFO due balancing.'
+                  ? copy.emptyPaymentsHint
                   : 'No payments match your search or date range filters.'}
               </p>
               {canUpdate && payments.length === 0 && (
                 <button
                   type="button"
                   onClick={() => openRecordPaymentModal()}
-                  className="px-4 py-2 bg-[#3b82f6] hover:bg-[#2563eb] text-white text-xs font-bold rounded-xl cursor-pointer"
+                  className={`px-4 py-2 text-xs font-bold rounded-xl cursor-pointer ${theme.primaryBtn}`}
                 >
                   + Record First Payment
                 </button>
@@ -1111,8 +1308,8 @@ export function Ledger({
                     <thead>
                       <tr className="bg-slate-50/80 border-b border-slate-200 text-[10px] font-extrabold uppercase text-slate-500">
                         <th className="py-3.5 px-4">Payment Date</th>
-                        <th className="py-3.5 px-4">Customer</th>
-                        <th className="py-3.5 px-4 text-right">Amount Received</th>
+                        <th className="py-3.5 px-4">{copy.entitySingular}</th>
+                        <th className="py-3.5 px-4 text-right">{copy.amountColumnHeader}</th>
                         <th className="py-3.5 px-4">Mode &amp; Proof IDs</th>
                         <th className="py-3.5 px-4 text-center">Document</th>
                         <th className="py-3.5 px-4 text-right">Actions</th>
@@ -1125,7 +1322,7 @@ export function Ledger({
                             {formatDueDateLabel(p.paymentDate)}
                           </td>
                           <td className="py-3.5 px-4">
-                            <div className="font-bold text-slate-900">{p.customerName}</div>
+                            <div className="font-bold text-slate-900">{p.entityName}</div>
                             {p.notes && <div className="text-[11px] text-slate-400 truncate max-w-xs">{p.notes}</div>}
                           </td>
                           <td className="py-3.5 px-4 text-right font-mono font-extrabold text-emerald-700 text-sm">
@@ -1141,21 +1338,22 @@ export function Ledger({
                               {(p.proofIds || []).map((pid, idx) => (
                                 <span
                                   key={idx}
-                                  className="px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded text-[10px] font-mono"
+                                  className={`px-2 py-0.5 rounded text-[10px] font-mono ${theme.proofChip}`}
                                 >
-                                  {pid.label ? `${pid.label}: ` : ''}{pid.number}
+                                  {pid.label ? `${pid.label}: ` : ''}
+                                  {pid.number}
                                 </span>
                               ))}
                             </div>
                           </td>
                           <td className="py-3.5 px-4 text-center">
-                            {(p.file_data || p.file_name) ? (
+                            {p.file_data || p.file_name ? (
                               <button
                                 type="button"
                                 onClick={() => handleOpenProofPreview(p)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 text-xs font-semibold rounded-lg cursor-pointer"
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 text-slate-700 text-xs font-semibold rounded-lg cursor-pointer ${theme.proofEyeHover}`}
                               >
-                                <Eye className="w-3.5 h-3.5 text-blue-600" />
+                                <Eye className={`w-3.5 h-3.5 ${theme.proofEyeIcon}`} />
                                 <span className="text-[10px]">View Proof</span>
                               </button>
                             ) : (
@@ -1168,7 +1366,7 @@ export function Ledger({
                                 <button
                                   type="button"
                                   onClick={() => openRecordPaymentModal(undefined, p)}
-                                  className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
+                                  className={`p-1.5 text-slate-500 rounded-lg cursor-pointer ${theme.editIconHover}`}
                                   title="Edit Payment"
                                 >
                                   <Edit2 className="w-4 h-4" />
@@ -1199,7 +1397,7 @@ export function Ledger({
                   <div key={p.id} className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <h3 className="font-extrabold text-sm text-slate-900">{p.customerName}</h3>
+                        <h3 className="font-extrabold text-sm text-slate-900">{p.entityName}</h3>
                         <p className="text-[11px] font-mono text-slate-500">
                           {formatDueDateLabel(p.paymentDate)}
                         </p>
@@ -1216,11 +1414,9 @@ export function Ledger({
                         </span>
                       )}
                       {(p.proofIds || []).map((pid, idx) => (
-                        <span
-                          key={idx}
-                          className="px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded text-[10px] font-mono"
-                        >
-                          {pid.label ? `${pid.label}: ` : ''}{pid.number}
+                        <span key={idx} className={`px-2 py-0.5 rounded text-[10px] font-mono ${theme.proofChip}`}>
+                          {pid.label ? `${pid.label}: ` : ''}
+                          {pid.number}
                         </span>
                       ))}
                     </div>
@@ -1233,7 +1429,7 @@ export function Ledger({
                             onClick={() => handleOpenProofPreview(p)}
                             className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg font-semibold flex items-center gap-1"
                           >
-                            <Eye className="w-3.5 h-3.5 text-blue-600" />
+                            <Eye className={`w-3.5 h-3.5 ${theme.proofEyeIcon}`} />
                             <span>View Proof</span>
                           </button>
                         )}
@@ -1243,7 +1439,7 @@ export function Ledger({
                           <button
                             type="button"
                             onClick={() => openRecordPaymentModal(undefined, p)}
-                            className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg"
+                            className={`p-1.5 text-slate-600 rounded-lg ${theme.editIconHover}`}
                           >
                             <Edit2 className="w-4 h-4" />
                           </button>
@@ -1274,19 +1470,19 @@ export function Ledger({
         <div className="bg-white rounded-2xl border border-rose-200 shadow-xs overflow-hidden">
           <div className="p-4 bg-rose-50/70 border-b border-rose-200 flex items-center justify-between">
             <span className="font-bold text-xs sm:text-sm text-rose-900">
-              Deleted Payments Recycle Bin ({deletedPayments.length})
+              Deleted {copy.entitySingular} Payments Recycle Bin ({deletedPayments.length})
             </span>
           </div>
           {deletedPayments.length === 0 ? (
             <div className="p-10 text-center text-xs text-slate-400">
-              No deleted customer payments.
+              No deleted {copy.entitySingular.toLowerCase()} payments.
             </div>
           ) : (
             <div className="divide-y divide-slate-100">
               {deletedPayments.map((p) => (
                 <div key={p.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                   <div>
-                    <div className="font-bold text-slate-900">{p.customerName}</div>
+                    <div className="font-bold text-slate-900">{p.entityName}</div>
                     <div className="text-slate-500 font-mono">
                       {formatINR(p.amount)} • Paid {formatDueDateLabel(p.paymentDate)}
                     </div>
@@ -1322,9 +1518,9 @@ export function Ledger({
           <div className="bg-white rounded-2xl max-w-xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
               <div className="flex items-center gap-2">
-                <CreditCard className="w-5 h-5 text-[#3b82f6]" />
+                <CreditCard className={`w-5 h-5 ${theme.modalIcon}`} />
                 <h3 className="font-extrabold text-sm sm:text-base text-slate-900">
-                  {editingPayment ? 'Edit Recorded Payment' : 'Record Customer Payment'}
+                  {editingPayment ? 'Edit Recorded Payment' : `Record ${copy.entitySingular} Payment`}
                 </h3>
               </div>
               <button
@@ -1344,74 +1540,79 @@ export function Ledger({
                 </div>
               )}
 
-              {/* Select Customer */}
+              {/* Select Entity */}
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  Select Customer <span className="text-rose-500">*</span>
+                  Select {copy.entitySingular} <span className="text-rose-500">*</span>
                 </label>
                 <select
                   required
-                  value={formCustomerKey}
-                  onChange={(e) => setFormCustomerKey(e.target.value)}
-                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  value={formEntityKey}
+                  onChange={(e) => setFormEntityKey(e.target.value)}
+                  className={`w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-slate-800 focus:outline-none focus:ring-2 ${theme.focusInput}`}
                 >
-                  <option value="">-- Choose a Customer --</option>
-                  {customerSelectorOptions.map((c) => (
-                    <option key={c.customerKey} value={c.customerKey}>
-                      {c.customerName}
-                      {c.totalDue > 0.01 ? ` (Due: ${formatINR(c.totalDue)})` : c.advanceCredit > 0.01 ? ` (Credit: +${formatINR(c.advanceCredit)})` : ''}
+                  <option value="">-- Choose a {copy.entitySingular} --</option>
+                  {entitySelectorOptions.map((opt) => (
+                    <option key={opt.entityKey} value={opt.entityKey}>
+                      {opt.entityName}
+                      {opt.totalDue > 0.01
+                        ? ` (Due: ${formatINR(opt.totalDue)})`
+                        : opt.advanceCredit > 0.01
+                        ? ` (Credit: +${formatINR(opt.advanceCredit)})`
+                        : ''}
                     </option>
                   ))}
                 </select>
               </div>
 
-              {/* Selected Customer Nearest Due Summary */}
-              {selectedFormLedger && (
-                <div className="p-3 bg-blue-50/60 border border-blue-200/80 rounded-xl space-y-2">
+              {/* Nearest Due Summary */}
+              {selectedFormEntity && (
+                <div className={`p-3 rounded-xl space-y-2 ${theme.summaryBox}`}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <span className="text-[10px] font-extrabold text-blue-700 uppercase block">
+                      <span className={`text-[10px] font-extrabold uppercase block ${theme.summaryLabel}`}>
                         Current Open Balance
                       </span>
                       <span className="font-mono font-black text-slate-900 text-sm">
-                        {formatINR(selectedFormLedger.totalDue)}
+                        {formatINR(selectedFormEntity.totalDue)}
                       </span>
                     </div>
-                    {selectedFormLedger.totalDue > 0.01 && (
+                    {selectedFormEntity.totalDue > 0.01 && (
                       <div className="flex items-center gap-1.5">
-                        {selectedFormLedger.invoiceAllocations.find((a) => a.remainingDue > 0.01) && (
+                        {selectedFormEntity.docAllocations.find((a) => a.remainingDue > 0.01) && (
                           <button
                             type="button"
                             onClick={() => {
-                              const nextInv = selectedFormLedger.invoiceAllocations.find(
+                              const nextDoc = selectedFormEntity.docAllocations.find(
                                 (a) => a.remainingDue > 0.01
                               );
-                              if (nextInv) setFormAmount(String(nextInv.remainingDue));
+                              if (nextDoc) setFormAmount(String(nextDoc.remainingDue));
                             }}
-                            className="px-2 py-1 bg-white border border-blue-200 text-blue-700 hover:bg-blue-100 rounded-lg text-[10px] font-bold cursor-pointer"
+                            className={`px-2 py-1 rounded-lg text-[10px] font-bold cursor-pointer ${theme.fillNextBtn}`}
                           >
                             Fill Next Due
                           </button>
                         )}
                         <button
                           type="button"
-                          onClick={() => setFormAmount(String(selectedFormLedger.totalDue))}
-                          className="px-2 py-1 bg-blue-600 text-white hover:bg-blue-700 rounded-lg text-[10px] font-bold cursor-pointer"
+                          onClick={() => setFormAmount(String(selectedFormEntity.totalDue))}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-bold cursor-pointer ${theme.fillFullBtn}`}
                         >
                           Fill Full Due
                         </button>
                       </div>
                     )}
                   </div>
-                  {selectedFormLedger.nextDueDate && (
+                  {selectedFormEntity.nextDueDate && (
                     <p className="text-[11px] text-slate-600">
-                      Balances nearest due invoice first (Next due:{' '}
+                      Balances nearest due {copy.docSingular.toLowerCase()} first (Next due:{' '}
                       <span className="font-mono font-bold">
-                        {formatDueDateLabel(selectedFormLedger.nextDueDate)}
+                        {formatDueDateLabel(selectedFormEntity.nextDueDate)}
                       </span>
-                      {selectedFormLedger.maxDelayDays > 0 && (
+                      {selectedFormEntity.maxDelayDays > 0 && (
                         <span className="text-rose-600 font-bold">
-                          {' '}• Delayed {selectedFormLedger.maxDelayDays}d
+                          {' '}
+                          • Delayed {selectedFormEntity.maxDelayDays}d
                         </span>
                       )}
                       ).
@@ -1434,19 +1635,17 @@ export function Ledger({
                     value={formAmount}
                     onChange={(e) => setFormAmount(e.target.value)}
                     placeholder="0.00"
-                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white"
+                    className={`w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:bg-white ${theme.focusInput}`}
                   />
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    Payment Date
-                  </label>
+                  <label className="block font-bold text-slate-700 mb-1">Payment Date</label>
                   <input
                     type="date"
                     value={formPaymentDate}
                     onChange={(e) => setFormPaymentDate(e.target.value)}
-                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white"
+                    className={`w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono text-slate-900 focus:outline-none focus:ring-2 focus:bg-white ${theme.focusInput}`}
                   />
                 </div>
               </div>
@@ -1485,7 +1684,7 @@ export function Ledger({
                 </div>
               </div>
 
-              {/* Optional Proof Section: Multiple ID Name + Number + Document Attachment */}
+              {/* Optional Proof Section */}
               <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
@@ -1494,13 +1693,12 @@ export function Ledger({
                   <button
                     type="button"
                     onClick={handleAddProofIdRow}
-                    className="px-2.5 py-1 bg-white border border-slate-200 hover:border-blue-400 text-blue-700 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                    className={`px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer ${theme.addIdBtn}`}
                   >
                     <Plus className="w-3 h-3" /> Add ID
                   </button>
                 </div>
 
-                {/* Multiple ID Name + Number rows */}
                 <div className="space-y-2">
                   {formProofIds.map((pid, idx) => (
                     <div key={idx} className="grid grid-cols-12 gap-2 items-center">
@@ -1530,7 +1728,6 @@ export function Ledger({
                   ))}
                 </div>
 
-                {/* Document Attachment */}
                 <div className="pt-2 border-t border-slate-200">
                   <label className="block font-bold text-slate-700 mb-1.5">
                     Attach Proof Document (PDF / Image)
@@ -1538,7 +1735,7 @@ export function Ledger({
                   {formAttachedFile ? (
                     <div className="flex items-center justify-between p-2.5 bg-white border border-slate-300 rounded-xl">
                       <div className="flex items-center gap-2 truncate mr-2">
-                        <FileText className="w-4 h-4 text-blue-600 flex-shrink-0" />
+                        <FileText className={`w-4 h-4 flex-shrink-0 ${theme.proofEyeIcon}`} />
                         <span className="font-semibold text-slate-800 truncate">{formAttachedFile.name}</span>
                       </div>
                       <div className="flex items-center gap-1.5 flex-shrink-0">
@@ -1548,7 +1745,7 @@ export function Ledger({
                             onClick={() =>
                               setPreviewPaymentDoc({
                                 id: 'preview',
-                                customerName: 'Proof Preview',
+                                entityName: 'Proof Preview',
                                 amount: Number(formAmount) || 0,
                                 paymentDate: formPaymentDate,
                                 proofIds: [],
@@ -1557,13 +1754,13 @@ export function Ledger({
                                 file_type: formAttachedFile.type,
                               })
                             }
-                            className="p-1 text-slate-500 hover:text-blue-600 cursor-pointer"
+                            className={`p-1 text-slate-500 cursor-pointer ${theme.proofEyeHover}`}
                             title="Preview"
                           >
                             <Eye className="w-4 h-4" />
                           </button>
                         )}
-                        <label className="p-1 text-slate-500 hover:text-blue-600 cursor-pointer" title="Replace">
+                        <label className={`p-1 text-slate-500 cursor-pointer ${theme.proofEyeHover}`} title="Replace">
                           <Upload className="w-4 h-4" />
                           <input
                             type="file"
@@ -1588,7 +1785,9 @@ export function Ledger({
                       </div>
                     </div>
                   ) : (
-                    <label className="flex items-center justify-center gap-2 p-3 bg-white border border-dashed border-slate-300 hover:border-blue-500 rounded-xl font-semibold text-slate-600 hover:text-blue-700 cursor-pointer transition-colors">
+                    <label
+                      className={`flex items-center justify-center gap-2 p-3 bg-white border border-dashed border-slate-300 rounded-xl font-semibold text-slate-600 cursor-pointer transition-colors ${theme.uploadHover}`}
+                    >
                       <Upload className="w-4 h-4" />
                       <span>Upload Receipt / Advice PDF or Image</span>
                       <input
@@ -1618,13 +1817,9 @@ export function Ledger({
                 <button
                   type="submit"
                   disabled={isSavingPayment}
-                  className="px-5 py-2 bg-[#3b82f6] hover:bg-[#2563eb] text-white font-extrabold rounded-xl shadow-md shadow-blue-600/20 disabled:opacity-60 cursor-pointer"
+                  className={`px-5 py-2 font-extrabold rounded-xl disabled:opacity-60 cursor-pointer ${theme.primaryBtn}`}
                 >
-                  {isSavingPayment
-                    ? 'Saving...'
-                    : editingPayment
-                    ? 'Update Payment'
-                    : 'Save Payment'}
+                  {isSavingPayment ? 'Saving...' : editingPayment ? 'Update Payment' : 'Save Payment'}
                 </button>
               </div>
             </form>
@@ -1633,22 +1828,22 @@ export function Ledger({
       )}
 
       {/* =================================================================
-          MODAL 2: CUSTOMER INVOICE & PAYMENT CYCLE BREAKDOWN
+          MODAL 2: ENTITY DOCUMENT & PAYMENT CYCLE BREAKDOWN
          ================================================================= */}
-      {selectedBreakdownLedger && (
+      {selectedBreakdownEntity && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 sm:p-6">
           <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
               <div>
-                <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 bg-blue-100 text-blue-800 rounded">
-                  Customer Cycle Breakdown
+                <span className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded ${theme.breakdownBadge}`}>
+                  {copy.entitySingular} Cycle Breakdown
                 </span>
                 <h3 className="font-extrabold text-base text-slate-900 mt-1">
-                  {selectedBreakdownLedger.customerName}
+                  {selectedBreakdownEntity.entityName}
                 </h3>
-                {selectedBreakdownLedger.gstin && (
+                {selectedBreakdownEntity.gstin && (
                   <p className="text-[11px] font-mono text-slate-500">
-                    GSTIN: {selectedBreakdownLedger.gstin}
+                    GSTIN: {selectedBreakdownEntity.gstin}
                   </p>
                 )}
               </div>
@@ -1656,15 +1851,15 @@ export function Ledger({
                 {canUpdate && (
                   <button
                     type="button"
-                    onClick={() => openRecordPaymentModal(selectedBreakdownLedger.customerKey)}
-                    className="px-3 py-1.5 bg-[#3b82f6] hover:bg-[#2563eb] text-white text-xs font-bold rounded-xl cursor-pointer flex items-center gap-1"
+                    onClick={() => openRecordPaymentModal(selectedBreakdownEntity.entityKey)}
+                    className={`px-3 py-1.5 text-xs font-bold rounded-xl cursor-pointer flex items-center gap-1 ${theme.primaryBtn}`}
                   >
                     <Plus className="w-3.5 h-3.5" /> Record Payment
                   </button>
                 )}
                 <button
                   type="button"
-                  onClick={() => setSelectedCustomerKey(null)}
+                  onClick={() => setSelectedEntityKey(null)}
                   className="p-1.5 text-slate-400 hover:text-slate-800 rounded-lg cursor-pointer"
                 >
                   <X className="w-5 h-5" />
@@ -1676,51 +1871,51 @@ export function Ledger({
               {/* Summary Strip */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
-                  <span className="text-[10px] text-slate-400 uppercase font-bold block">Total Invoiced</span>
+                  <span className="text-[10px] text-slate-400 uppercase font-bold block">
+                    {copy.totalBilledLabel}
+                  </span>
                   <span className="font-mono font-extrabold text-slate-900 text-sm">
-                    {formatINR(selectedBreakdownLedger.totalInvoiced)}
+                    {formatINR(selectedBreakdownEntity.totalBilled)}
                   </span>
                 </div>
                 <div className="p-3 bg-emerald-50/70 rounded-xl border border-emerald-200">
                   <span className="text-[10px] text-emerald-700 uppercase font-bold block">Total Paid</span>
                   <span className="font-mono font-extrabold text-emerald-800 text-sm">
-                    {formatINR(selectedBreakdownLedger.totalPaid)}
+                    {formatINR(selectedBreakdownEntity.totalPaid)}
                   </span>
                 </div>
                 <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-200">
                   <span className="text-[10px] text-amber-700 uppercase font-bold block">Balance Due</span>
                   <span className="font-mono font-extrabold text-amber-900 text-sm">
-                    {formatINR(selectedBreakdownLedger.totalDue)}
+                    {formatINR(selectedBreakdownEntity.totalDue)}
                   </span>
                 </div>
-                <div className="p-3 bg-blue-50/70 rounded-xl border border-blue-200">
-                  <span className="text-[10px] text-blue-700 uppercase font-bold block">
-                    {selectedBreakdownLedger.advanceCredit > 0.01 ? 'Advance Credit' : 'Max Delay'}
+                <div className={`p-3 rounded-xl ${theme.creditCardBox}`}>
+                  <span className={`text-[10px] uppercase font-bold block ${theme.creditCardLabel}`}>
+                    {selectedBreakdownEntity.advanceCredit > 0.01 ? 'Advance Credit' : 'Max Delay'}
                   </span>
-                  <span className="font-mono font-extrabold text-blue-900 text-sm">
-                    {selectedBreakdownLedger.advanceCredit > 0.01
-                      ? formatINR(selectedBreakdownLedger.advanceCredit)
-                      : `${selectedBreakdownLedger.maxDelayDays} day(s)`}
+                  <span className={`font-mono font-extrabold text-sm ${theme.creditCardValue}`}>
+                    {selectedBreakdownEntity.advanceCredit > 0.01
+                      ? formatINR(selectedBreakdownEntity.advanceCredit)
+                      : `${selectedBreakdownEntity.maxDelayDays} day(s)`}
                   </span>
                 </div>
               </div>
 
-              {/* Invoice Allocation Table (Nearest Due FIFO) */}
+              {/* Document Allocation Table (Nearest Due FIFO) */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <h4 className="font-extrabold text-slate-700 uppercase text-[11px] tracking-wider">
-                    Invoices (Balanced Nearest Due Date First)
+                    {copy.docPlural} (Balanced Nearest Due Date First)
                   </h4>
-                  <span className="text-[10px] text-slate-400">
-                    Cancelled/deleted invoices excluded
-                  </span>
+                  <span className="text-[10px] text-slate-400">{copy.excludedDocsNote}</span>
                 </div>
                 <div className="border border-slate-200 rounded-xl overflow-x-auto">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="bg-slate-50 text-slate-500 font-extrabold uppercase text-[10px]">
                       <tr>
-                        <th className="py-2.5 px-3">Invoice #</th>
-                        <th className="py-2.5 px-3">Inv Date</th>
+                        <th className="py-2.5 px-3">{copy.docNumberHeader}</th>
+                        <th className="py-2.5 px-3">{copy.docDateHeader}</th>
                         <th className="py-2.5 px-3">Due Date</th>
                         <th className="py-2.5 px-3 text-right">Amount</th>
                         <th className="py-2.5 px-3 text-right">Allocated</th>
@@ -1729,25 +1924,26 @@ export function Ledger({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {selectedBreakdownLedger.invoiceAllocations.length === 0 ? (
+                      {selectedBreakdownEntity.docAllocations.length === 0 ? (
                         <tr>
                           <td colSpan={7} className="py-6 text-center text-slate-400">
-                            No active invoices for this customer.
+                            No active {copy.docPlural.toLowerCase()} for this{' '}
+                            {copy.entitySingular.toLowerCase()}.
                           </td>
                         </tr>
                       ) : (
-                        selectedBreakdownLedger.invoiceAllocations.map((alloc) => (
-                          <tr key={alloc.invoice.id} className="hover:bg-slate-50/50">
-                            <td className="py-2.5 px-3 font-mono font-bold text-blue-600">
-                              {alloc.invoice.invoiceNumber}
+                        selectedBreakdownEntity.docAllocations.map((alloc) => (
+                          <tr key={alloc.docId} className="hover:bg-slate-50/50">
+                            <td className={`py-2.5 px-3 font-mono font-bold ${theme.docNumText}`}>
+                              {alloc.docNumber}
                             </td>
-                            <td className="py-2.5 px-3 font-mono text-slate-500">{alloc.invoice.date}</td>
+                            <td className="py-2.5 px-3 font-mono text-slate-500">{alloc.docDate}</td>
                             <td className="py-2.5 px-3 font-mono">
                               <span className={alloc.isOverdue ? 'text-rose-600 font-bold' : 'text-slate-700'}>
                                 {formatDueDateLabel(alloc.effectiveDueDate)}
                               </span>
                               {alloc.usesDefaultDueDate && (
-                                <span className="ml-1 text-[9px] text-slate-400">(3m def)</span>
+                                <span className="ml-1 text-[9px] text-slate-400">(default)</span>
                               )}
                             </td>
                             <td className="py-2.5 px-3 text-right font-mono">{formatINR(alloc.totalAmount)}</td>
@@ -1785,16 +1981,18 @@ export function Ledger({
                 </div>
               </div>
 
-              {/* Customer Payments History */}
+              {/* Payments History */}
               <div className="space-y-2">
                 <h4 className="font-extrabold text-slate-700 uppercase text-[11px] tracking-wider">
-                  Recorded Payments ({selectedBreakdownLedger.payments.length})
+                  Recorded Payments ({selectedBreakdownEntity.payments.length})
                 </h4>
-                {selectedBreakdownLedger.payments.length === 0 ? (
-                  <p className="text-slate-400 italic py-3">No payments recorded yet for this customer.</p>
+                {selectedBreakdownEntity.payments.length === 0 ? (
+                  <p className="text-slate-400 italic py-3">
+                    No payments recorded yet for this {copy.entitySingular.toLowerCase()}.
+                  </p>
                 ) : (
                   <div className="space-y-2">
-                    {selectedBreakdownLedger.payments.map((p) => (
+                    {selectedBreakdownEntity.payments.map((p) => (
                       <div
                         key={p.id}
                         className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
@@ -1818,9 +2016,10 @@ export function Ledger({
                               {p.proofIds.map((pid, idx) => (
                                 <span
                                   key={idx}
-                                  className="px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded text-[10px] font-mono"
+                                  className={`px-2 py-0.5 rounded text-[10px] font-mono ${theme.proofChip}`}
                                 >
-                                  {pid.label ? `${pid.label}: ` : ''}{pid.number}
+                                  {pid.label ? `${pid.label}: ` : ''}
+                                  {pid.number}
                                 </span>
                               ))}
                             </div>
@@ -1833,7 +2032,7 @@ export function Ledger({
                             <button
                               type="button"
                               onClick={() => handleOpenProofPreview(p)}
-                              className="px-2.5 py-1 bg-white border border-slate-200 text-blue-700 rounded-lg font-semibold flex items-center gap-1 cursor-pointer"
+                              className={`px-2.5 py-1 bg-white border border-slate-200 rounded-lg font-semibold flex items-center gap-1 cursor-pointer ${theme.proofEyeIcon}`}
                             >
                               <Eye className="w-3.5 h-3.5" /> Proof
                             </button>
@@ -1841,8 +2040,8 @@ export function Ledger({
                           {canUpdate && (
                             <button
                               type="button"
-                              onClick={() => openRecordPaymentModal(selectedBreakdownLedger.customerKey, p)}
-                              className="p-1.5 text-slate-500 hover:text-blue-600 rounded-lg cursor-pointer"
+                              onClick={() => openRecordPaymentModal(selectedBreakdownEntity.entityKey, p)}
+                              className={`p-1.5 text-slate-500 rounded-lg cursor-pointer ${theme.editIconHover}`}
                               title="Edit"
                             >
                               <Edit2 className="w-4 h-4" />
@@ -1879,10 +2078,163 @@ export function Ledger({
           fileType={previewPaymentDoc.file_type}
           fileName={previewPaymentDoc.file_name || 'payment_proof'}
           isLoading={isLoadingDoc}
-          accent="blue"
+          accent={copy.accent}
           onClose={() => setPreviewPaymentDoc(null)}
         />
       )}
     </div>
+  );
+}
+
+// =========================================================================
+// SELL LEDGER WRAPPER (BACKWARDS-COMPATIBLE)
+// =========================================================================
+
+interface LedgerProps {
+  customers: Customer[];
+  invoices: Invoice[];
+  payments: CustomerPayment[];
+  deletedPayments?: CustomerPayment[];
+  currentUser?: AppUser | null;
+  companyId?: string;
+  onSavePayment: (payment: CustomerPayment) => Promise<void>;
+  onDeletePayment: (id: string) => Promise<void>;
+  onRestorePayment?: (id: string) => Promise<void>;
+  onPermanentDeletePayment?: (id: string) => Promise<void>;
+}
+
+const SELL_LEDGER_COPY: EntityLedgerCopy = {
+  accent: 'blue',
+  permissionModule: 'ledger',
+  headerBadge: 'Receivables Ledger',
+  headerTitle: 'Payment Ledger & Due Tracking',
+  headerSubtitle:
+    'Track customer balances, FIFO nearest-due invoice balancing, payment proofs, and overdue delays.',
+  entitySingular: 'Customer',
+  entityPlural: 'Customers',
+  docSingular: 'Invoice',
+  docPlural: 'Invoices',
+  docNumberHeader: 'Invoice #',
+  docDateHeader: 'Inv Date',
+  kpiDueLabel: 'Total Receivable Due',
+  kpiPaidLabel: 'Total Payments Collected',
+  kpiAdvanceHint: 'Auto-applies to next invoice',
+  exportEntitiesLabel: 'Export Clients CSV',
+  exportPaymentsLabel: 'Export Payments CSV',
+  clientsCsvPrefix: 'billhive_customer_ledger_',
+  paymentsCsvPrefix: 'billhive_payments_list_',
+  billedPaidHeader: 'Invoiced / Paid',
+  totalBilledLabel: 'Total Invoiced',
+  amountColumnHeader: 'Amount Received',
+  excludedDocsNote: 'Cancelled/deleted invoices excluded',
+  emptyEntitiesHint: 'Create invoices or record customer payments to track open payment cycles and dues here.',
+  emptyPaymentsHint: 'Record your first customer payment to begin FIFO due balancing.',
+};
+
+const toNormalizedCustomerPayment = (p: CustomerPayment): NormalizedLedgerPayment => ({
+  id: p.id,
+  companyId: p.companyId,
+  entityId: p.customerId,
+  entityName: p.customerName,
+  amount: p.amount,
+  paymentDate: p.paymentDate,
+  paymentMode: p.paymentMode,
+  notes: p.notes,
+  proofIds: p.proofIds || [],
+  file_data: p.file_data,
+  file_name: p.file_name,
+  file_type: p.file_type,
+  _deleted: p._deleted,
+  createdAt: p.createdAt,
+  updatedAt: p.updatedAt,
+});
+
+export function Ledger({
+  customers,
+  invoices,
+  payments,
+  deletedPayments = [],
+  currentUser = null,
+  companyId,
+  onSavePayment,
+  onDeletePayment,
+  onRestorePayment,
+  onPermanentDeletePayment,
+}: LedgerProps) {
+  const entities: NormalizedLedgerEntitySummary[] = useMemo(() => {
+    const { ledgers } = computeAllCustomerLedgers(customers, invoices, payments);
+    return ledgers.map((l) => ({
+      entityKey: l.customerKey,
+      entityId: l.customerId,
+      entityName: l.customerName,
+      gstin: l.gstin,
+      totalBilled: l.totalInvoiced,
+      totalPaid: l.totalPaid,
+      totalDue: l.totalDue,
+      advanceCredit: l.advanceCredit,
+      overdueAmount: l.overdueAmount,
+      maxDelayDays: l.maxDelayDays,
+      openDocsCount: l.openInvoicesCount,
+      partialDocsCount: l.partialInvoicesCount,
+      settledDocsCount: l.settledInvoicesCount,
+      totalDocsCount: l.totalInvoicesCount,
+      nextDueDate: l.nextDueDate,
+      earliestPendingDate: l.earliestPendingDate,
+      latestPaymentDate: l.latestPaymentDate,
+      cycleStatus: l.cycleStatus,
+      docAllocations: l.invoiceAllocations.map((a) => ({
+        docId: a.invoice.id,
+        docNumber: a.invoice.invoiceNumber,
+        docDate: a.invoice.date,
+        effectiveDueDate: a.effectiveDueDate,
+        usesDefaultDueDate: a.usesDefaultDueDate,
+        totalAmount: a.totalAmount,
+        allocatedAmount: a.allocatedAmount,
+        remainingDue: a.remainingDue,
+        effectiveStatus: a.effectiveStatus,
+        isPartiallyPaid: a.isPartiallyPaid,
+        isOverdue: a.isOverdue,
+        delayDays: a.delayDays,
+      })),
+      payments: l.payments.map(toNormalizedCustomerPayment),
+    }));
+  }, [customers, invoices, payments]);
+
+  const normalizedPayments = useMemo(() => payments.map(toNormalizedCustomerPayment), [payments]);
+  const normalizedDeleted = useMemo(
+    () => deletedPayments.map(toNormalizedCustomerPayment),
+    [deletedPayments]
+  );
+
+  return (
+    <EntityLedger
+      entities={entities}
+      payments={normalizedPayments}
+      deletedPayments={normalizedDeleted}
+      currentUser={currentUser}
+      companyId={companyId}
+      copy={SELL_LEDGER_COPY}
+      onLoadPaymentFile={loadCustomerPaymentFile}
+      onSavePayment={async (p, targetEntity) => {
+        await onSavePayment({
+          id: p.id,
+          companyId: p.companyId,
+          customerId: targetEntity.entityId,
+          customerName: targetEntity.entityName,
+          amount: p.amount,
+          paymentDate: p.paymentDate,
+          paymentMode: p.paymentMode,
+          notes: p.notes,
+          proofIds: p.proofIds,
+          file_data: p.file_data,
+          file_name: p.file_name,
+          file_type: p.file_type,
+          createdAt: p.createdAt,
+        });
+      }}
+      onDeletePayment={onDeletePayment}
+      onRestorePayment={onRestorePayment}
+      onPermanentDeletePayment={onPermanentDeletePayment}
+    />
   );
 }

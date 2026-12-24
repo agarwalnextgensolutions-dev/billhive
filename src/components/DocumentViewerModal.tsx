@@ -8,7 +8,7 @@ interface DocumentViewerModalProps {
   fileType?: string;
   fileName: string;
   isLoading?: boolean;
-  accent?: 'blue' | 'emerald';
+  accent?: 'blue' | 'emerald' | 'indigo' | 'amber';
   onClose: () => void;
 }
 
@@ -43,9 +43,20 @@ export function DocumentViewerModal({
   const btnBg =
     accent === 'emerald'
       ? 'bg-emerald-600 hover:bg-emerald-700'
+      : accent === 'indigo'
+      ? 'bg-indigo-600 hover:bg-indigo-700'
+      : accent === 'amber'
+      ? 'bg-amber-600 hover:bg-amber-700'
       : 'bg-blue-600 hover:bg-blue-700';
 
-  const iconColor = accent === 'emerald' ? 'text-emerald-600' : 'text-blue-600';
+  const iconColor =
+    accent === 'emerald'
+      ? 'text-emerald-600'
+      : accent === 'indigo'
+      ? 'text-indigo-600'
+      : accent === 'amber'
+      ? 'text-amber-600'
+      : 'text-blue-600';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-2 sm:p-6">

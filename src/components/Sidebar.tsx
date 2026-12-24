@@ -58,6 +58,10 @@ export function Sidebar({
     purchase: true,
     billing: true,
     vendors: false,
+    informalSell: true,
+    informalInvoicing: true,
+    informalPurchase: true,
+    informalBilling: true,
   });
 
   // Auto-expand section if the current active tab belongs to it
@@ -74,6 +78,18 @@ export function Sidebar({
       setExpandedSections((prev) => ({ ...prev, purchase: true, billing: true }));
     } else if (currentTab === 'current-vendors' || currentTab === 'add-vendor') {
       setExpandedSections((prev) => ({ ...prev, purchase: true, vendors: true }));
+    } else if (
+      currentTab === 'informal-sell-ledger' ||
+      currentTab === 'informal-invoicing-dashboard' ||
+      currentTab === 'new-informal-invoice'
+    ) {
+      setExpandedSections((prev) => ({ ...prev, informalSell: true, informalInvoicing: true }));
+    } else if (
+      currentTab === 'informal-purchase-ledger' ||
+      currentTab === 'informal-purchase-bills-dashboard' ||
+      currentTab === 'new-informal-purchase-bill'
+    ) {
+      setExpandedSections((prev) => ({ ...prev, informalPurchase: true, informalBilling: true }));
     }
   }, [currentTab]);
 
@@ -102,13 +118,27 @@ export function Sidebar({
   const showSellSection = showLedger || showInvoicing || showCustomers || showProducts;
 
   // PURCHASE module permissions
+  const showPurchaseLedger = canUserView(currentUser, 'purchaseLedger');
+
   const showPurchaseBilling = canUserView(currentUser, 'purchaseBilling');
   const canCreatePurchaseBill = canUserUpdate(currentUser, 'purchaseBilling');
 
   const showVendors = canUserView(currentUser, 'vendors');
   const canCreateVendor = canUserUpdate(currentUser, 'vendors');
 
-  const showPurchaseSection = showPurchaseBilling || showVendors;
+  const showPurchaseSection = showPurchaseLedger || showPurchaseBilling || showVendors;
+
+  // INFORMAL SELL module permissions
+  const showInformalSellLedger = canUserView(currentUser, 'informalSellLedger');
+  const showInformalSellInvoicing = canUserView(currentUser, 'informalSellInvoicing');
+  const canCreateInformalSell = canUserUpdate(currentUser, 'informalSellInvoicing');
+  const showInformalSellSection = showInformalSellLedger || showInformalSellInvoicing;
+
+  // INFORMAL PURCHASE module permissions
+  const showInformalPurchaseLedger = canUserView(currentUser, 'informalPurchaseLedger');
+  const showInformalPurchaseBilling = canUserView(currentUser, 'informalPurchaseBilling');
+  const canCreateInformalPurchase = canUserUpdate(currentUser, 'informalPurchaseBilling');
+  const showInformalPurchaseSection = showInformalPurchaseLedger || showInformalPurchaseBilling;
 
   // Compliance & Settings
   const showEWayBill = canUserView(currentUser, 'ewayBill');
@@ -408,6 +438,24 @@ export function Sidebar({
 
             {(isCollapsed || expandedSections.purchase) && (
               <div className="space-y-3 pl-0 sm:pl-1">
+                {/* 3.0 PURCHASE LEDGER (ABOVE BILLING) */}
+                {showPurchaseLedger && (
+                  <div>
+                    <button
+                      id="sidebar-tab-purchase-ledger"
+                      onClick={() => onTabChange('purchase-ledger')}
+                      className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
+                        currentTab === 'purchase-ledger'
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <BookOpen className="h-4 w-4 flex-shrink-0" />
+                      {!isCollapsed && <span className="ml-3 truncate">Ledger</span>}
+                    </button>
+                  </div>
+                )}
+
                 {/* 3.1 BILLING */}
                 {showPurchaseBilling && (
                   <div>
@@ -511,7 +559,193 @@ export function Sidebar({
         )}
 
         {/* ==============================================================
-            4. COMPLIANCE & SETTINGS
+            4. INFORMAL SELL MODULE (LEDGER & INVOICING)
+           ============================================================== */}
+        {showInformalSellSection && (
+          <div className="space-y-2 pt-3 border-t border-slate-800">
+            {!isCollapsed ? (
+              <div
+                className="flex items-center justify-between px-3 py-1.5 text-xs font-black text-slate-200 tracking-wider cursor-pointer hover:text-white group select-none bg-slate-900/80 rounded-lg border border-slate-800/80"
+                onClick={() => toggleSection('informalSell')}
+              >
+                <div className="flex items-center gap-2">
+                  <div className="w-2 h-2 rounded-full bg-indigo-500 shadow-xs shadow-indigo-500/50"></div>
+                  <span className="font-extrabold text-indigo-400 text-xs tracking-wider">INFORMAL SELL</span>
+                </div>
+                <span className="text-[10px] text-slate-500 group-hover:text-slate-300">
+                  {expandedSections.informalSell ? '▼' : '▶'}
+                </span>
+              </div>
+            ) : (
+              <div className="h-px bg-slate-800 my-2" />
+            )}
+
+            {(isCollapsed || expandedSections.informalSell) && (
+              <div className="space-y-3 pl-0 sm:pl-1">
+                {showInformalSellLedger && (
+                  <div>
+                    <button
+                      id="sidebar-tab-informal-sell-ledger"
+                      onClick={() => onTabChange('informal-sell-ledger')}
+                      className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
+                        currentTab === 'informal-sell-ledger'
+                          ? 'bg-indigo-600 text-white shadow-sm'
+                          : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <BookOpen className="h-4 w-4 flex-shrink-0" />
+                      {!isCollapsed && <span className="ml-3 truncate">Ledger</span>}
+                    </button>
+                  </div>
+                )}
+
+                {showInformalSellInvoicing && (
+                  <div>
+                    {!isCollapsed && (
+                      <div
+                        className="flex items-center justify-between px-3 py-1.5 text-[10px] font-semibold text-[#94a3b8] uppercase tracking-wider cursor-pointer hover:text-slate-200"
+                        onClick={() => toggleSection('informalInvoicing')}
+                      >
+                        <span>Invoicing</span>
+                        <span className="text-[9px] text-slate-600">
+                          {expandedSections.informalInvoicing ? '▼' : '▶'}
+                        </span>
+                      </div>
+                    )}
+
+                    {(isCollapsed || expandedSections.informalInvoicing) && (
+                      <div className="mt-1 space-y-1">
+                        <button
+                          id="sidebar-tab-informal-invoicing-dashboard"
+                          onClick={() => onTabChange('informal-invoicing-dashboard')}
+                          className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
+                            currentTab === 'informal-invoicing-dashboard'
+                              ? 'bg-indigo-600 text-white shadow-sm'
+                              : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          <LayoutDashboard className="h-4 w-4 flex-shrink-0" />
+                          {!isCollapsed && <span className="ml-3 truncate">Dashboard</span>}
+                        </button>
+
+                        {canCreateInformalSell && (
+                          <button
+                            id="sidebar-tab-new-informal-invoice"
+                            onClick={() => onTabChange('new-informal-invoice')}
+                            className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
+                              currentTab === 'new-informal-invoice'
+                                ? 'bg-indigo-600 text-white shadow-sm'
+                                : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            <PlusCircle className="h-4 w-4 flex-shrink-0" />
+                            {!isCollapsed && <span className="ml-3 truncate">New Invoice</span>}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ==============================================================
+            5. INFORMAL PURCHASE MODULE (LEDGER & BILLING)
+           ============================================================== */}
+        {showInformalPurchaseSection && (
+          <div className="space-y-2 pt-3 border-t border-slate-800">
+            {!isCollapsed ? (
+              <div
+                className="flex items-center justify-between px-3 py-1.5 text-xs font-black text-slate-200 tracking-wider cursor-pointer hover:text-white group select-none bg-slate-900/80 rounded-lg border border-slate-800/80"
+                onClick={() => toggleSection('informalPurchase')}
+              >
+                <div className="flex items-center gap-2">
+                  <div className="w-2 h-2 rounded-full bg-amber-500 shadow-xs shadow-amber-500/50"></div>
+                  <span className="font-extrabold text-amber-400 text-xs tracking-wider">INFORMAL PURCHASE</span>
+                </div>
+                <span className="text-[10px] text-slate-500 group-hover:text-slate-300">
+                  {expandedSections.informalPurchase ? '▼' : '▶'}
+                </span>
+              </div>
+            ) : (
+              <div className="h-px bg-slate-800 my-2" />
+            )}
+
+            {(isCollapsed || expandedSections.informalPurchase) && (
+              <div className="space-y-3 pl-0 sm:pl-1">
+                {showInformalPurchaseLedger && (
+                  <div>
+                    <button
+                      id="sidebar-tab-informal-purchase-ledger"
+                      onClick={() => onTabChange('informal-purchase-ledger')}
+                      className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
+                        currentTab === 'informal-purchase-ledger'
+                          ? 'bg-amber-600 text-white shadow-sm'
+                          : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <BookOpen className="h-4 w-4 flex-shrink-0" />
+                      {!isCollapsed && <span className="ml-3 truncate">Ledger</span>}
+                    </button>
+                  </div>
+                )}
+
+                {showInformalPurchaseBilling && (
+                  <div>
+                    {!isCollapsed && (
+                      <div
+                        className="flex items-center justify-between px-3 py-1.5 text-[10px] font-semibold text-[#94a3b8] uppercase tracking-wider cursor-pointer hover:text-slate-200"
+                        onClick={() => toggleSection('informalBilling')}
+                      >
+                        <span>Billing</span>
+                        <span className="text-[9px] text-slate-600">
+                          {expandedSections.informalBilling ? '▼' : '▶'}
+                        </span>
+                      </div>
+                    )}
+
+                    {(isCollapsed || expandedSections.informalBilling) && (
+                      <div className="mt-1 space-y-1">
+                        <button
+                          id="sidebar-tab-informal-purchase-bills-dashboard"
+                          onClick={() => onTabChange('informal-purchase-bills-dashboard')}
+                          className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
+                            currentTab === 'informal-purchase-bills-dashboard'
+                              ? 'bg-amber-600 text-white shadow-sm'
+                              : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          <LayoutDashboard className="h-4 w-4 flex-shrink-0" />
+                          {!isCollapsed && <span className="ml-3 truncate">Dashboard</span>}
+                        </button>
+
+                        {canCreateInformalPurchase && (
+                          <button
+                            id="sidebar-tab-new-informal-purchase-bill"
+                            onClick={() => onTabChange('new-informal-purchase-bill')}
+                            className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all cursor-pointer ${
+                              currentTab === 'new-informal-purchase-bill'
+                                ? 'bg-amber-600 text-white shadow-sm'
+                                : 'hover:bg-[#1e293b] text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            <PlusCircle className="h-4 w-4 flex-shrink-0" />
+                            {!isCollapsed && <span className="ml-3 truncate">New Bill</span>}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ==============================================================
+            6. COMPLIANCE & SETTINGS
            ============================================================== */}
         {(showEWayBill || showCompanyDetails) && (
           <div className="pt-3 border-t border-slate-800 space-y-1">

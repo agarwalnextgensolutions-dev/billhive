@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Customer, SPOCDetails, CustomerAddress, AppUser } from '../types';
+import { Customer, SPOCDetails, CustomerAddress, AppUser, DueSpanType } from '../types';
 import { User, Building, Landmark, Save, RotateCcw, AlertCircle, Plus, Trash2, MapPin, Lock } from 'lucide-react';
 import { supabase } from '../utils/supabaseClient';
+import { DEFAULT_NEW_ENTITY_DUE_TERM, DueSpanSelector } from './DueDatePicker';
 import {
   canUserUpdateCustomerContact,
   canUserUpdateCustomerBank,
@@ -184,6 +185,8 @@ export function AddCustomer({ onSaveCustomer, onCancel, editingCustomer, current
 
   // Form state
   const [companyName, setCompanyName] = useState('');
+  const [dueTerm, setDueTerm] = useState<DueSpanType>(DEFAULT_NEW_ENTITY_DUE_TERM);
+  const [dueTermDays, setDueTermDays] = useState<string>('');
   const [addresses, setAddresses] = useState<CustomerAddress[]>([
     { type: 'Billing Address', gstin: '', line1: '', pincode: '', city: '', state: '', stateCode: '' }
   ]);
@@ -206,6 +209,9 @@ export function AddCustomer({ onSaveCustomer, onCancel, editingCustomer, current
   useEffect(() => {
     if (editingCustomer) {
       setCompanyName(editingCustomer.companyName);
+      setDueTerm(editingCustomer.dueTerm || (editingCustomer.bankDetails as any)?._dueTerm || '3m');
+      const daysVal = editingCustomer.dueTermDays ?? (editingCustomer.bankDetails as any)?._dueTermDays;
+      setDueTermDays(daysVal ? String(daysVal) : '');
       
       setBankName(editingCustomer.bankDetails?.bankName || '');
       setAccountNumber(editingCustomer.bankDetails?.accountNumber || '');
@@ -379,6 +385,18 @@ export function AddCustomer({ onSaveCustomer, onCancel, editingCustomer, current
       return;
     }
 
+    if (!dueTerm) {
+      setFormError('Please select a Due Date Span for this customer.');
+      return;
+    }
+    if (dueTerm === 'custom') {
+      const parsedDays = Number(dueTermDays);
+      if (!dueTermDays || !Number.isFinite(parsedDays) || parsedDays < 1 || !Number.isInteger(parsedDays)) {
+        setFormError('Please enter a valid whole number of days (at least 1) for the Custom Due Date Span.');
+        return;
+      }
+    }
+
     if (addresses.length === 0) {
       setFormError('Please add at least one address.');
       return;
@@ -425,19 +443,28 @@ export function AddCustomer({ onSaveCustomer, onCancel, editingCustomer, current
     const legacyState = firstAddr.state;
     const legacyGstin = firstAddr.gstin.toUpperCase();
 
-    const finalBankDetails = canEditBank
-      ? {
-          bankName: bankName.trim(),
-          accountNumber: accountNumber.trim(),
-          branch: branch.trim(),
-          ifscCode: ifscCode.trim().toUpperCase(),
-        }
-      : (editingCustomer?.bankDetails || {
-          bankName: '',
-          accountNumber: '',
-          branch: '',
-          ifscCode: '',
-        });
+    const resolvedDueTermDays = dueTerm === 'custom' ? Math.round(Number(dueTermDays)) : undefined;
+
+    const finalBankDetails = {
+      ...(canEditBank
+        ? {
+            bankName: bankName.trim(),
+            accountNumber: accountNumber.trim(),
+            branch: branch.trim(),
+            ifscCode: ifscCode.trim().toUpperCase(),
+          }
+        : (editingCustomer?.bankDetails || {
+            bankName: '',
+            accountNumber: '',
+            branch: '',
+            ifscCode: '',
+          })),
+      _dueTerm: dueTerm,
+      ...(resolvedDueTermDays ? { _dueTermDays: resolvedDueTermDays } : {}),
+    };
+    if (!resolvedDueTermDays) {
+      delete (finalBankDetails as any)._dueTermDays;
+    }
 
     const finalSpocDetails = canEditContact
       ? {
@@ -462,6 +489,8 @@ export function AddCustomer({ onSaveCustomer, onCancel, editingCustomer, current
     const customerData: Customer = {
       id: editingCustomer ? editingCustomer.id : 'new-' + Math.random().toString(36).substring(2, 9),
       companyName: companyName.trim(),
+      dueTerm,
+      dueTermDays: resolvedDueTermDays,
       address: legacyAddress,
       state: legacyState,
       gstin: legacyGstin,
@@ -486,6 +515,8 @@ export function AddCustomer({ onSaveCustomer, onCancel, editingCustomer, current
   const handleReset = () => {
     if (confirm('Are you sure you want to clear the form?')) {
       setCompanyName('');
+      setDueTerm(DEFAULT_NEW_ENTITY_DUE_TERM);
+      setDueTermDays('');
       setAddresses([
         { type: 'Billing Address', gstin: '', line1: '', pincode: '', city: '', state: '', stateCode: '' }
       ]);
@@ -545,6 +576,22 @@ export function AddCustomer({ onSaveCustomer, onCancel, editingCustomer, current
                 value={companyName}
                 onChange={(e) => setCompanyName(e.target.value)}
                 className="mt-2 block w-full px-4 py-3 border border-[#e2e8f0] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#3b82f6]/20 focus:border-[#3b82f6] text-sm text-[#0f172a] bg-white transition-all"
+              />
+            </div>
+
+            {/* Due Date Span */}
+            <div className="p-4 bg-slate-50/80 rounded-xl border border-slate-200/80">
+              <DueSpanSelector
+                dueTerm={dueTerm}
+                dueTermDays={dueTermDays}
+                onChange={(nextTerm, nextDays) => {
+                  setDueTerm(nextTerm);
+                  setDueTermDays(nextDays);
+                }}
+                label="Default Invoice Due Date Period"
+                accent="blue"
+                isEditing={!!editingCustomer}
+                docTypeLabel="invoices"
               />
             </div>
 

@@ -4,6 +4,7 @@ import {
   PurchaseLineItem,
   Vendor,
   AppUser,
+  DueSpanType,
 } from '../types';
 import {
   extractBillsFromDocument,
@@ -12,7 +13,13 @@ import {
 } from '../utils/geminiBillExtractor';
 import { loadPurchaseBillFile } from '../utils/purchaseBillHelper';
 import { prepareUploadDataUri } from '../utils/fileHelper';
-import { DueDatePicker } from './DueDatePicker';
+import {
+  calculateDueDateFromTerm,
+  DEFAULT_NEW_ENTITY_DUE_TERM,
+  DueSpanSelector,
+  formatDueDateLabel,
+  formatDueSpanLabel,
+} from './DueDatePicker';
 import {
   FileText,
   Upload,
@@ -135,10 +142,6 @@ export function NewPurchaseBill({
   const [dateOfPurchase, setDateOfPurchase] = useState(
     editingBill?.date_of_purchase || new Date().toISOString().split('T')[0]
   );
-  const [dueDate, setDueDate] = useState(editingBill?.due_date || '');
-  const [dueTerm, setDueTerm] = useState(
-    editingBill?.due_term || (editingBill?.due_date ? 'custom' : '')
-  );
 
   // Form Fields - Taxes & Totals
   const [taxableValue, setTaxableValue] = useState<number | string>(editingBill?.taxable_value ?? '');
@@ -187,6 +190,8 @@ export function NewPurchaseBill({
     address: string;
     state: string;
     stateCode: string;
+    dueTerm: DueSpanType;
+    dueTermDays: string;
   } | null>(null);
 
   // Preview Modal for attached document
@@ -220,6 +225,8 @@ export function NewPurchaseBill({
           address: billData.seller_address || '',
           state: billData.seller_state_name || '',
           stateCode: billData.seller_state_code || '',
+          dueTerm: DEFAULT_NEW_ENTITY_DUE_TERM,
+          dueTermDays: '',
         });
         setShowNewVendorModal(true);
       }
@@ -315,11 +322,27 @@ export function NewPurchaseBill({
   // Approve & Save New Vendor
   const handleApproveNewVendor = async () => {
     if (!newVendorDraft) return;
+    if (!newVendorDraft.dueTerm) {
+      alert('Due Date Span is mandatory for registering a vendor.');
+      return;
+    }
+    if (newVendorDraft.dueTerm === 'custom') {
+      const days = Number(newVendorDraft.dueTermDays);
+      if (!newVendorDraft.dueTermDays || !Number.isFinite(days) || days < 1 || !Number.isInteger(days)) {
+        alert('Please enter a valid whole number of days (at least 1) for Custom Due Date Span.');
+        return;
+      }
+    }
+    const resolvedDays =
+      newVendorDraft.dueTerm === 'custom' ? Math.round(Number(newVendorDraft.dueTermDays)) : undefined;
+
     try {
       const created = await onAddVendor({
         id: `vendor-${Date.now()}`,
         companyName: newVendorDraft.companyName.trim(),
         gstin: newVendorDraft.gstin.trim().toUpperCase(),
+        dueTerm: newVendorDraft.dueTerm,
+        dueTermDays: resolvedDays,
         address: newVendorDraft.address.trim(),
         state: newVendorDraft.state.trim(),
         bankDetails: { bankName: '', accountNumber: '', branch: '', ifscCode: '' },
@@ -337,6 +360,7 @@ export function NewPurchaseBill({
         ],
       });
       setVendorId(created.id);
+      if (created.companyName) setSellerName(created.companyName);
       setShowNewVendorModal(false);
       setNewVendorDraft(null);
       alert(`Vendor "${created.companyName}" successfully registered to directory!`);
@@ -401,6 +425,47 @@ export function NewPurchaseBill({
     setConsigneeStateCode(buyerStateCode);
   };
 
+  const findMatchedVendor = (): Vendor | undefined => {
+    const cleanGstin = sellerGstin.trim().toUpperCase();
+    return (
+      vendors.find((v) => vendorId && v.id === vendorId) ||
+      (cleanGstin ? vendors.find((v) => (v.gstin || '').trim().toUpperCase() === cleanGstin) : undefined)
+    );
+  };
+
+  const resolveBillDueInfo = () => {
+    const matchedVendor = findMatchedVendor();
+    const fallbackTerm: DueSpanType = newVendorDraft?.dueTerm || (matchedVendor ? '3m' : DEFAULT_NEW_ENTITY_DUE_TERM);
+    const activeTerm: DueSpanType = matchedVendor?.dueTerm || fallbackTerm;
+    const activeDays = matchedVendor?.dueTerm
+      ? matchedVendor.dueTermDays
+      : newVendorDraft?.dueTerm === 'custom'
+      ? Number(newVendorDraft.dueTermDays)
+      : undefined;
+
+    const billDateChanged = editingBill ? dateOfPurchase !== editingBill.date_of_purchase : true;
+    const vendorChanged = editingBill
+      ? Boolean(matchedVendor) &&
+        matchedVendor!.id !== editingBill.vendorId &&
+        sellerGstin.trim().toUpperCase() !== (editingBill.seller_gstin || '').trim().toUpperCase()
+      : true;
+    const keepExistingDue = Boolean(
+      editingBill?.due_date && !billDateChanged && !vendorChanged
+    );
+
+    const computedDueDate = keepExistingDue
+      ? editingBill!.due_date!
+      : calculateDueDateFromTerm(dateOfPurchase, activeTerm, activeDays);
+
+    return {
+      matchedVendor,
+      keepExistingDue,
+      computedDueDate,
+      computedDueTerm: keepExistingDue ? editingBill!.due_term || activeTerm : activeTerm,
+      activeDays,
+    };
+  };
+
   // Submit Handler
   const handleSubmitBill = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -419,12 +484,15 @@ export function NewPurchaseBill({
       return;
     }
 
+    const { computedDueDate, computedDueTerm } = resolveBillDueInfo();
+
     setIsSubmitting(true);
     try {
+      const matchedVendor = findMatchedVendor();
       const billRecord: PurchaseBill = {
         id: editingBill?.id || `bill-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
         companyId: company?.id,
-        vendorId: vendorId || undefined,
+        vendorId: matchedVendor?.id || vendorId || undefined,
 
         // Seller
         seller_name: sellerName.trim(),
@@ -450,8 +518,8 @@ export function NewPurchaseBill({
         // Bill Identification
         invoice_number: invoiceNumber.trim(),
         date_of_purchase: dateOfPurchase,
-        due_date: dueDate || undefined,
-        due_term: dueTerm || undefined,
+        due_date: computedDueDate || undefined,
+        due_term: computedDueTerm || undefined,
 
         // Taxes & Totals
         taxable_value: taxableValue !== '' ? Number(taxableValue) : undefined,
@@ -834,6 +902,28 @@ export function NewPurchaseBill({
             )}
           </div>
 
+          {(() => {
+            const { matchedVendor, keepExistingDue, computedDueDate, computedDueTerm, activeDays } =
+              resolveBillDueInfo();
+            if (!computedDueDate || (!matchedVendor && !editingBill?.due_date && !sellerGstin.trim())) {
+              return null;
+            }
+            return (
+              <p className="text-xs text-slate-500 font-medium">
+                Due Date:{' '}
+                <span className="font-mono font-bold text-slate-800">
+                  {formatDueDateLabel(computedDueDate)}
+                </span>
+                {!keepExistingDue && (
+                  <span className="text-slate-400 ml-1">
+                    ({formatDueSpanLabel(computedDueTerm, activeDays)}
+                    {!matchedVendor ? ' — default' : ''})
+                  </span>
+                )}
+              </p>
+            );
+          })()}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -1168,20 +1258,6 @@ export function NewPurchaseBill({
                 </label>
               )}
             </div>
-          </div>
-
-          <div className="pt-2 border-t border-slate-100">
-            <DueDatePicker
-              baseDate={dateOfPurchase}
-              dueDate={dueDate}
-              dueTerm={dueTerm}
-              onChange={(nextDate, nextTerm) => {
-                setDueDate(nextDate);
-                setDueTerm(nextTerm);
-              }}
-              label="Bill Payment Due Date"
-              accent="emerald"
-            />
           </div>
         </div>
 
@@ -1581,8 +1657,8 @@ export function NewPurchaseBill({
           MODAL: NEW VENDOR APPROVAL DASHBOARD
          ============================================================== */}
       {showNewVendorModal && newVendorDraft && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 sm:p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2 text-emerald-700">
                 <Store className="w-5 h-5" />
@@ -1670,6 +1746,23 @@ export function NewPurchaseBill({
                     className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-slate-800"
                   />
                 </div>
+              </div>
+
+              <div className="pt-2 border-t border-slate-200/80">
+                <DueSpanSelector
+                  compact
+                  accent="emerald"
+                  label="Due Date Span"
+                  dueTerm={newVendorDraft.dueTerm}
+                  dueTermDays={newVendorDraft.dueTermDays}
+                  onChange={(nextTerm, nextDays) =>
+                    setNewVendorDraft({
+                      ...newVendorDraft,
+                      dueTerm: nextTerm,
+                      dueTermDays: nextDays,
+                    })
+                  }
+                />
               </div>
             </div>
 

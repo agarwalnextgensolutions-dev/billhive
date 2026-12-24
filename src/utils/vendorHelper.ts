@@ -37,7 +37,11 @@ export function hydrateVendorsFromRow(row: any, companyId?: string): VendorSplit
   if (row?.id) {
     vendorsRowIdCache[key] = row.id;
   }
-  const vendors: Vendor[] = Array.isArray(row?.spoc_details) ? row.spoc_details : [];
+  const rawVendors: Vendor[] = Array.isArray(row?.spoc_details) ? row.spoc_details : [];
+  const vendors: Vendor[] = rawVendors.map((v) => ({
+    ...v,
+    dueTerm: v.dueTerm || '3m',
+  }));
   vendorsMemoryCache[key] = vendors;
   try {
     localStorage.setItem(VENDORS_CACHE_KEY, JSON.stringify(vendors));
@@ -182,10 +186,13 @@ export async function upsertVendor(vendor: Vendor, companyId?: string): Promise<
 
   let updated: Vendor[];
   if (vendor.id && current.some((v) => v.id === vendor.id)) {
-    updated = current.map((v) => (v.id === vendor.id ? { ...vendor, gstin: normGSTIN } : v));
+    updated = current.map((v) =>
+      v.id === vendor.id ? { ...vendor, dueTerm: vendor.dueTerm || '3m', gstin: normGSTIN } : v
+    );
   } else {
     const newVendor: Vendor = {
       ...vendor,
+      dueTerm: vendor.dueTerm || '1m',
       gstin: normGSTIN,
       id: vendor.id && !vendor.id.startsWith('new-')
         ? vendor.id

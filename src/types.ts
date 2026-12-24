@@ -20,12 +20,16 @@ export interface BankDetails {
   _deleted?: SoftDeleteMeta;
 }
 
+export type DueSpanType = '3m' | '2m' | '1m' | '2w' | '10d' | 'custom';
+
 export interface Customer {
   id: string;
   companyName: string;
   address: string;
   state: string;
   gstin: string;
+  dueTerm?: DueSpanType;
+  dueTermDays?: number;
   bankDetails: BankDetails;
   spocDetails: SPOCDetails;
   pocs?: SPOCDetails[];
@@ -40,6 +44,8 @@ export interface Vendor {
   address: string;
   state: string;
   gstin: string;
+  dueTerm?: DueSpanType;
+  dueTermDays?: number;
   bankDetails: BankDetails;
   spocDetails: SPOCDetails;
   pocs?: SPOCDetails[];
@@ -222,6 +228,78 @@ export interface CustomerPayment {
   updatedAt?: string;
 }
 
+export interface VendorPayment {
+  id: string;
+  companyId?: string;
+  vendorId?: string;
+  vendorName: string;
+  vendorGstin?: string;
+  amount: number;
+  paymentDate: string; // YYYY-MM-DD
+  paymentMode?: string;
+  notes?: string;
+  proofIds: PaymentProofId[];
+  file_data?: string; // Base64 Data URI (stored lazily)
+  file_name?: string;
+  file_type?: string;
+  _deleted?: SoftDeleteMeta;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface InformalLineItem {
+  name: string;
+  quantity: number;
+  unit: string;
+  rate: number;
+  amount: number;
+}
+
+export interface InformalInvoice {
+  id: string;
+  companyId?: string;
+  invoiceNumber: string;
+  date: string; // YYYY-MM-DD
+  dueDate?: string; // YYYY-MM-DD
+  dueTerm?: string;
+  customerId?: string;
+  customerName: string;
+  customerAddress?: string;
+  notes?: string;
+  items: InformalLineItem[];
+  amount: number; // Sum of item amounts (no GST)
+  status: 'Paid' | 'Pending' | 'Cancelled' | 'Deleted';
+  pdfData?: string;
+  _deleted?: SoftDeleteMeta;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface InformalPurchaseBill {
+  id: string;
+  companyId?: string;
+  vendorId?: string;
+  vendorName: string;
+  vendorGstin?: string;
+  invoiceNumber: string;
+  date: string; // YYYY-MM-DD
+  dueDate?: string; // YYYY-MM-DD
+  dueTerm?: string;
+  notes?: string;
+  items: InformalLineItem[];
+  amount: number; // Sum of item amounts (no GST)
+  paymentStatus: 'Paid' | 'Pending';
+  paymentMode?: string;
+  paymentDate?: string;
+  paymentNotes?: string;
+  file_data?: string;
+  file_name?: string;
+  file_type?: string;
+  _deleted?: SoftDeleteMeta;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export type SidebarTab =
   | 'admin-panel'
   // Sell Module
@@ -233,11 +311,20 @@ export type SidebarTab =
   | 'current-products'
   | 'add-product'
   // Purchase Module
+  | 'purchase-ledger'
   | 'purchase-billing'
   | 'purchase-bills-dashboard'
   | 'new-purchase-bill'
   | 'current-vendors'
   | 'add-vendor'
+  // Informal Sell Module
+  | 'informal-sell-ledger'
+  | 'informal-invoicing-dashboard'
+  | 'new-informal-invoice'
+  // Informal Purchase Module
+  | 'informal-purchase-ledger'
+  | 'informal-purchase-bills-dashboard'
+  | 'new-informal-purchase-bill'
   // Compliance & Settings
   | 'eway-bill'
   | 'company-details';
@@ -272,8 +359,14 @@ export interface UserAccesses {
   companyDetails: ModulePermissions;
   userManagement: ModulePermissions;
   // Purchase Module Access Controls
+  purchaseLedger: ModulePermissions;
   purchaseBilling: ModulePermissions;
   vendors: VendorModulePermissions;
+  // Informal Module Access Controls
+  informalSellLedger: ModulePermissions;
+  informalSellInvoicing: ModulePermissions;
+  informalPurchaseLedger: ModulePermissions;
+  informalPurchaseBilling: ModulePermissions;
 }
 
 export interface AppUser {

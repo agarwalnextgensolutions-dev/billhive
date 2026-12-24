@@ -20,7 +20,11 @@ import {
   HelpCircle
 } from 'lucide-react';
 import { AddCustomer } from './AddCustomer';
-import { DueDatePicker } from './DueDatePicker';
+import {
+  calculateDueDateFromTerm,
+  formatDueDateLabel,
+  formatDueSpanLabel,
+} from './DueDatePicker';
 import { generateInvoicePdfBase64 } from '../utils/pdfHelper';
 
 interface NewInvoiceProps {
@@ -49,8 +53,6 @@ export function NewInvoice({
   // Form Basic details
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [date, setDate] = useState('');
-  const [dueDate, setDueDate] = useState('');
-  const [dueTerm, setDueTerm] = useState('');
   const [ewayBillNo, setEwayBillNo] = useState('');
   const [deliveryNote, setDeliveryNote] = useState('');
   const [paymentTerms, setPaymentTerms] = useState('');
@@ -90,8 +92,6 @@ export function NewInvoice({
     if (editingInvoice) {
       setInvoiceNumber(editingInvoice.invoiceNumber);
       setDate(editingInvoice.date);
-      setDueDate(editingInvoice.dueDate || '');
-      setDueTerm(editingInvoice.dueTerm || (editingInvoice.dueDate ? 'custom' : ''));
       setEwayBillNo(editingInvoice.ewayBillNo || '');
       setDeliveryNote(editingInvoice.deliveryNote || '');
       setPaymentTerms(editingInvoice.termsOfDelivery || ''); // payment terms mapped
@@ -145,8 +145,6 @@ export function NewInvoice({
       setInvoiceNumber(nextNum);
       const todayStr = new Date().toISOString().split('T')[0];
       setDate(todayStr);
-      setDueDate('');
-      setDueTerm('');
       setReferenceDate(todayStr);
       setRefSameAsInv(true);
       setDispatchSameAsInv(false);
@@ -363,6 +361,25 @@ export function NewInvoice({
     }
 
     const selectedCustomer = customers.find(c => c.id === selectedCustomerId);
+    const invDate = date || new Date().toISOString().split('T')[0];
+    const custTerm = selectedCustomer?.dueTerm || '3m';
+    const custTermDays = selectedCustomer?.dueTermDays;
+
+    const dateChanged = editingInvoice ? invDate !== editingInvoice.date : true;
+    const customerChanged = editingInvoice
+      ? selectedCustomerId !== editingInvoice.customerId &&
+        customerName.trim() !== editingInvoice.customerName
+      : true;
+    const keepExistingDue = Boolean(
+      editingInvoice?.dueDate && !dateChanged && !customerChanged
+    );
+
+    const computedDueDate = keepExistingDue
+      ? editingInvoice!.dueDate
+      : calculateDueDateFromTerm(invDate, custTerm, custTermDays);
+    const computedDueTerm = keepExistingDue
+      ? editingInvoice!.dueTerm || custTerm
+      : custTerm;
 
     const compiledInvoice: Invoice = {
       id: editingInvoice ? editingInvoice.id : 'new-' + Math.random().toString(36).substring(2, 9),
@@ -370,9 +387,9 @@ export function NewInvoice({
       customerName: customerName.trim(),
       customerId: selectedCustomerId,
       amount: amount,
-      date: date || new Date().toISOString().split('T')[0],
-      dueDate: dueDate || undefined,
-      dueTerm: dueTerm || undefined,
+      date: invDate,
+      dueDate: computedDueDate || undefined,
+      dueTerm: computedDueTerm || undefined,
       state: shipToAddress?.state || selectedCustomer?.state || 'Maharashtra',
       status: status,
       paymentMode: paymentMode.trim() || undefined,
@@ -478,6 +495,37 @@ export function NewInvoice({
                     ))}
                   </select>
                 </div>
+                {(() => {
+                  const invDate = date || new Date().toISOString().split('T')[0];
+                  const custTerm = selectedCustomerObj?.dueTerm || '3m';
+                  const dateChanged = editingInvoice ? invDate !== editingInvoice.date : true;
+                  const customerChanged = editingInvoice
+                    ? selectedCustomerId !== editingInvoice.customerId &&
+                      customerName.trim() !== editingInvoice.customerName
+                    : true;
+                  const keepExisting = Boolean(
+                    editingInvoice?.dueDate && !dateChanged && !customerChanged
+                  );
+                  const shownDueDate = keepExisting
+                    ? editingInvoice!.dueDate
+                    : selectedCustomerObj
+                    ? calculateDueDateFromTerm(invDate, custTerm, selectedCustomerObj.dueTermDays)
+                    : '';
+                  if (!shownDueDate) return null;
+                  return (
+                    <p className="mt-1.5 text-xs text-slate-500 font-medium">
+                      Due Date:{' '}
+                      <span className="font-mono font-bold text-slate-800">
+                        {formatDueDateLabel(shownDueDate)}
+                      </span>
+                      {!keepExisting && selectedCustomerObj && (
+                        <span className="text-slate-400 ml-1">
+                          ({formatDueSpanLabel(custTerm, selectedCustomerObj.dueTermDays)})
+                        </span>
+                      )}
+                    </p>
+                  );
+                })()}
               </div>
 
               {/* Grid for Invoice Number & Date */}
@@ -514,21 +562,6 @@ export function NewInvoice({
                     className="mt-2 block w-full px-4 py-3 border border-[#e2e8f0] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#3b82f6]/20 focus:border-[#3b82f6] text-sm font-mono text-slate-900"
                   />
                 </div>
-              </div>
-
-              {/* Payment Due Date & Standard Durations */}
-              <div className="p-4 bg-slate-50/70 rounded-xl border border-slate-200/80">
-                <DueDatePicker
-                  baseDate={date}
-                  dueDate={dueDate}
-                  dueTerm={dueTerm}
-                  onChange={(nextDate, nextTerm) => {
-                    setDueDate(nextDate);
-                    setDueTerm(nextTerm);
-                  }}
-                  label="Due Date"
-                  accent="blue"
-                />
               </div>
 
               {/* Reference details panel */}

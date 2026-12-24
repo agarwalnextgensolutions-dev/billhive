@@ -6,7 +6,10 @@ import {
   Invoice,
   Product,
   Vendor,
+  VendorPayment,
   PurchaseBill,
+  InformalInvoice,
+  InformalPurchaseBill,
   CompanyDetailsData,
   AppUser,
 } from './types';
@@ -21,14 +24,22 @@ import { EWayBill } from './components/EWayBill';
 import { CompanyDetails } from './components/CompanyDetails';
 import { AdminPanel } from './components/AdminPanel';
 import { Ledger } from './components/Ledger';
+import { PurchaseLedger } from './components/PurchaseLedger';
 import { PurchaseBillsDashboard } from './components/PurchaseBillsDashboard';
 import { NewPurchaseBill } from './components/NewPurchaseBill';
 import { CurrentVendors } from './components/CurrentVendors';
 import { AddVendor } from './components/AddVendor';
+import { InformalSellLedger, InformalPurchaseLedger } from './components/InformalLedgers';
+import { InformalSellDashboard, InformalPurchaseDashboard } from './components/InformalDashboard';
+import { InformalSellInvoiceForm, InformalPurchaseBillForm } from './components/InformalDocForm';
 import { HiveIcon } from './components/HiveIcon';
 import { supabase } from './utils/supabaseClient';
 import { Menu, ShieldAlert } from 'lucide-react';
 import { compareInvoiceNumbers } from './utils/invoiceHelper';
+import {
+  BACKFILL_EXISTING_ENTITY_DUE_TERM,
+  calculateDueDateFromTerm,
+} from './components/DueDatePicker';
 import {
   getCurrentUserSession,
   setCurrentUserSession,
@@ -57,6 +68,7 @@ import {
   restorePurchaseBill,
   permanentDeletePurchaseBill,
   recordBillPayment,
+  savePurchaseBillsToDB,
 } from './utils/purchaseBillHelper';
 import {
   loadCustomerPaymentsFromDB,
@@ -69,6 +81,63 @@ import {
   computeInvoiceStatusUpdates,
   PAYMENT_FILE_ROW_PREFIX,
 } from './utils/ledgerHelper';
+import {
+  loadVendorPaymentsFromDB,
+  getCachedVendorPayments,
+  hydrateVendorPaymentsFromRow,
+  upsertVendorPayment,
+  softDeleteVendorPayment,
+  restoreVendorPayment,
+  permanentDeleteVendorPayment,
+  computeAllVendorLedgers,
+  computePurchaseBillStatusUpdates,
+  SYSTEM_VENDOR_PAYMENTS_ROW,
+  VENDOR_PAYMENT_FILE_ROW_PREFIX,
+} from './utils/vendorLedgerHelper';
+import {
+  SYSTEM_INFORMAL_INVOICES_ROW,
+  INF_INV_FILE_ROW_PREFIX,
+  SYSTEM_INFORMAL_BILLS_ROW,
+  INF_BILL_FILE_ROW_PREFIX,
+  getCachedInformalInvoices,
+  hydrateInformalInvoicesFromRow,
+  loadInformalInvoicesFromDB,
+  saveInformalInvoicesToDB,
+  upsertInformalInvoice,
+  softDeleteInformalInvoice,
+  restoreInformalInvoice,
+  permanentDeleteInformalInvoice,
+  getCachedInformalPurchaseBills,
+  hydrateInformalPurchaseBillsFromRow,
+  loadInformalPurchaseBillsFromDB,
+  saveInformalPurchaseBillsToDB,
+  upsertInformalPurchaseBill,
+  softDeleteInformalPurchaseBill,
+  restoreInformalPurchaseBill,
+  permanentDeleteInformalPurchaseBill,
+} from './utils/informalHelper';
+import {
+  SYSTEM_INF_CUST_PAYMENTS_ROW,
+  INF_CUST_PAY_FILE_PREFIX,
+  SYSTEM_INF_VEND_PAYMENTS_ROW,
+  INF_VEND_PAY_FILE_PREFIX,
+  getCachedInformalCustomerPayments,
+  hydrateInformalCustomerPaymentsFromRow,
+  loadInformalCustomerPaymentsFromDB,
+  upsertInformalCustomerPayment,
+  softDeleteInformalCustomerPayment,
+  restoreInformalCustomerPayment,
+  permanentDeleteInformalCustomerPayment,
+  computeInformalInvoiceStatusUpdates,
+  getCachedInformalVendorPayments,
+  hydrateInformalVendorPaymentsFromRow,
+  loadInformalVendorPaymentsFromDB,
+  upsertInformalVendorPayment,
+  softDeleteInformalVendorPayment,
+  restoreInformalVendorPayment,
+  permanentDeleteInformalVendorPayment,
+  computeInformalBillStatusUpdates,
+} from './utils/informalLedgerHelper';
 
 export function App() {
   // Current user session & entity state
@@ -91,6 +160,16 @@ export function App() {
   const [deletedPurchaseBills, setDeletedPurchaseBills] = useState<PurchaseBill[]>([]);
   const [activeCustomerPayments, setActiveCustomerPayments] = useState<CustomerPayment[]>([]);
   const [deletedCustomerPayments, setDeletedCustomerPayments] = useState<CustomerPayment[]>([]);
+  const [activeVendorPayments, setActiveVendorPayments] = useState<VendorPayment[]>([]);
+  const [deletedVendorPayments, setDeletedVendorPayments] = useState<VendorPayment[]>([]);
+  const [activeInformalInvoices, setActiveInformalInvoices] = useState<InformalInvoice[]>([]);
+  const [deletedInformalInvoices, setDeletedInformalInvoices] = useState<InformalInvoice[]>([]);
+  const [activeInformalBills, setActiveInformalBills] = useState<InformalPurchaseBill[]>([]);
+  const [deletedInformalBills, setDeletedInformalBills] = useState<InformalPurchaseBill[]>([]);
+  const [activeInformalCustomerPayments, setActiveInformalCustomerPayments] = useState<CustomerPayment[]>([]);
+  const [deletedInformalCustomerPayments, setDeletedInformalCustomerPayments] = useState<CustomerPayment[]>([]);
+  const [activeInformalVendorPayments, setActiveInformalVendorPayments] = useState<VendorPayment[]>([]);
+  const [deletedInformalVendorPayments, setDeletedInformalVendorPayments] = useState<VendorPayment[]>([]);
   const [users, setUsers] = useState<AppUser[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -118,6 +197,8 @@ export function App() {
         setEditingVendor(null);
         setEditingInvoice(null);
         setEditingPurchaseBill(null);
+        setEditingInformalInvoice(null);
+        setEditingInformalBill(null);
         setCurrentTab(targetTab);
       }
     };
@@ -145,6 +226,8 @@ export function App() {
   const [editingVendor, setEditingVendor] = useState<Vendor | null>(null);
   const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
   const [editingPurchaseBill, setEditingPurchaseBill] = useState<PurchaseBill | null>(null);
+  const [editingInformalInvoice, setEditingInformalInvoice] = useState<InformalInvoice | null>(null);
+  const [editingInformalBill, setEditingInformalBill] = useState<InformalPurchaseBill | null>(null);
 
   const isAdmin = isUserAdmin(currentUser);
 
@@ -186,6 +269,10 @@ export function App() {
       !canUserView(currentUser, 'product')
     ) {
       if (canUserView(currentUser, 'invoicing')) setCurrentTab('invoicing-dashboard');
+    } else if (currentTab === 'purchase-ledger' && !canUserView(currentUser, 'purchaseLedger')) {
+      if (canUserView(currentUser, 'purchaseBilling')) setCurrentTab('purchase-bills-dashboard');
+      else if (canUserView(currentUser, 'vendors')) setCurrentTab('current-vendors');
+      else if (canUserView(currentUser, 'invoicing')) setCurrentTab('invoicing-dashboard');
     } else if (
       (currentTab === 'purchase-bills-dashboard' ||
         currentTab === 'purchase-billing' ||
@@ -199,6 +286,31 @@ export function App() {
       !canUserView(currentUser, 'vendors')
     ) {
       if (canUserView(currentUser, 'purchaseBilling')) setCurrentTab('purchase-bills-dashboard');
+      else if (canUserView(currentUser, 'invoicing')) setCurrentTab('invoicing-dashboard');
+    } else if (
+      currentTab === 'informal-sell-ledger' &&
+      !canUserView(currentUser, 'informalSellLedger')
+    ) {
+      if (canUserView(currentUser, 'informalSellInvoicing')) setCurrentTab('informal-invoicing-dashboard');
+      else if (canUserView(currentUser, 'invoicing')) setCurrentTab('invoicing-dashboard');
+    } else if (
+      (currentTab === 'informal-invoicing-dashboard' || currentTab === 'new-informal-invoice') &&
+      !canUserView(currentUser, 'informalSellInvoicing')
+    ) {
+      if (canUserView(currentUser, 'informalSellLedger')) setCurrentTab('informal-sell-ledger');
+      else if (canUserView(currentUser, 'invoicing')) setCurrentTab('invoicing-dashboard');
+    } else if (
+      currentTab === 'informal-purchase-ledger' &&
+      !canUserView(currentUser, 'informalPurchaseLedger')
+    ) {
+      if (canUserView(currentUser, 'informalPurchaseBilling')) setCurrentTab('informal-purchase-bills-dashboard');
+      else if (canUserView(currentUser, 'invoicing')) setCurrentTab('invoicing-dashboard');
+    } else if (
+      (currentTab === 'informal-purchase-bills-dashboard' ||
+        currentTab === 'new-informal-purchase-bill') &&
+      !canUserView(currentUser, 'informalPurchaseBilling')
+    ) {
+      if (canUserView(currentUser, 'informalPurchaseLedger')) setCurrentTab('informal-purchase-ledger');
       else if (canUserView(currentUser, 'invoicing')) setCurrentTab('invoicing-dashboard');
     } else if (currentTab === 'eway-bill' && !canUserView(currentUser, 'ewayBill')) {
       if (canUserView(currentUser, 'invoicing')) setCurrentTab('invoicing-dashboard');
@@ -218,6 +330,16 @@ export function App() {
       setDeletedPurchaseBills([]);
       setActiveCustomerPayments([]);
       setDeletedCustomerPayments([]);
+      setActiveVendorPayments([]);
+      setDeletedVendorPayments([]);
+      setActiveInformalInvoices([]);
+      setDeletedInformalInvoices([]);
+      setActiveInformalBills([]);
+      setDeletedInformalBills([]);
+      setActiveInformalCustomerPayments([]);
+      setDeletedInformalCustomerPayments([]);
+      setActiveInformalVendorPayments([]);
+      setDeletedInformalVendorPayments([]);
       setActiveInvoices([]);
       setDeletedInvoices([]);
       setActiveProducts([]);
@@ -258,6 +380,31 @@ export function App() {
         setActiveCustomerPayments(cachedPayments.active);
         setDeletedCustomerPayments(cachedPayments.deleted);
       }
+      const cachedVendorPayments = getCachedVendorPayments();
+      if (cachedVendorPayments) {
+        setActiveVendorPayments(cachedVendorPayments.active);
+        setDeletedVendorPayments(cachedVendorPayments.deleted);
+      }
+      const cachedInfInvoices = getCachedInformalInvoices();
+      if (cachedInfInvoices) {
+        setActiveInformalInvoices(cachedInfInvoices.active);
+        setDeletedInformalInvoices(cachedInfInvoices.deleted);
+      }
+      const cachedInfBills = getCachedInformalPurchaseBills();
+      if (cachedInfBills) {
+        setActiveInformalBills(cachedInfBills.active);
+        setDeletedInformalBills(cachedInfBills.deleted);
+      }
+      const cachedInfCustPay = getCachedInformalCustomerPayments();
+      if (cachedInfCustPay) {
+        setActiveInformalCustomerPayments(cachedInfCustPay.active);
+        setDeletedInformalCustomerPayments(cachedInfCustPay.deleted);
+      }
+      const cachedInfVendPay = getCachedInformalVendorPayments();
+      if (cachedInfVendPay) {
+        setActiveInformalVendorPayments(cachedInfVendPay.active);
+        setDeletedInformalVendorPayments(cachedInfVendPay.deleted);
+      }
       const cachedUsers = getCachedUsers();
       if (cachedUsers) {
         setUsers(cachedUsers);
@@ -280,6 +427,11 @@ export function App() {
             .eq('company_id', company.id)
             .not('company_name', 'like', '__SYSTEM_BILL_FILE_%')
             .not('company_name', 'like', `${PAYMENT_FILE_ROW_PREFIX}%`)
+            .not('company_name', 'like', `${VENDOR_PAYMENT_FILE_ROW_PREFIX}%`)
+            .not('company_name', 'like', `${INF_INV_FILE_ROW_PREFIX}%`)
+            .not('company_name', 'like', `${INF_BILL_FILE_ROW_PREFIX}%`)
+            .not('company_name', 'like', `${INF_CUST_PAY_FILE_PREFIX}%`)
+            .not('company_name', 'like', `${INF_VEND_PAY_FILE_PREFIX}%`)
             .order('created_at', { ascending: false }),
           supabase
             .from('products')
@@ -305,12 +457,22 @@ export function App() {
         const vendorsRow = allCustomerRows.find((r: any) => r.company_name === '__SYSTEM_VENDORS__');
         const billsRow = allCustomerRows.find((r: any) => r.company_name === '__SYSTEM_PURCHASE_BILLS__');
         const paymentsRow = allCustomerRows.find((r: any) => r.company_name === '__SYSTEM_CUSTOMER_PAYMENTS__');
+        const vendorPaymentsRow = allCustomerRows.find((r: any) => r.company_name === SYSTEM_VENDOR_PAYMENTS_ROW);
+        const informalInvoicesRow = allCustomerRows.find((r: any) => r.company_name === SYSTEM_INFORMAL_INVOICES_ROW);
+        const informalBillsRow = allCustomerRows.find((r: any) => r.company_name === SYSTEM_INFORMAL_BILLS_ROW);
+        const infCustPayRow = allCustomerRows.find((r: any) => r.company_name === SYSTEM_INF_CUST_PAYMENTS_ROW);
+        const infVendPayRow = allCustomerRows.find((r: any) => r.company_name === SYSTEM_INF_VEND_PAYMENTS_ROW);
         const regularCustomers = allCustomerRows.filter(
           (r: any) =>
             r.company_name !== '__SYSTEM_USERS__' &&
             r.company_name !== '__SYSTEM_VENDORS__' &&
             r.company_name !== '__SYSTEM_PURCHASE_BILLS__' &&
-            r.company_name !== '__SYSTEM_CUSTOMER_PAYMENTS__'
+            r.company_name !== '__SYSTEM_CUSTOMER_PAYMENTS__' &&
+            r.company_name !== SYSTEM_VENDOR_PAYMENTS_ROW &&
+            r.company_name !== SYSTEM_INFORMAL_INVOICES_ROW &&
+            r.company_name !== SYSTEM_INFORMAL_BILLS_ROW &&
+            r.company_name !== SYSTEM_INF_CUST_PAYMENTS_ROW &&
+            r.company_name !== SYSTEM_INF_VEND_PAYMENTS_ROW
         );
 
         const mappedCustomers: Customer[] = regularCustomers.map((c: any) => ({
@@ -319,6 +481,10 @@ export function App() {
           address: c.addresses?.[0]?.line1 || '',
           state: c.addresses?.[0]?.state || '',
           gstin: c.addresses?.[0]?.gstin || '',
+          dueTerm: c.bank_details?._dueTerm || BACKFILL_EXISTING_ENTITY_DUE_TERM,
+          dueTermDays: c.bank_details?._dueTermDays
+            ? Number(c.bank_details._dueTermDays)
+            : undefined,
           addresses: c.addresses || [],
           bankDetails: c.bank_details || { bankName: '', accountNumber: '', branch: '', ifscCode: '' },
           spocDetails: c.spoc_details?.[0] || { name: '', email: '', mobileNumber: '' },
@@ -445,6 +611,71 @@ export function App() {
             loadCustomerPaymentsFromDB(company.id).then(({ active, deleted }) => {
               setActiveCustomerPayments(active);
               setDeletedCustomerPayments(deleted);
+            })
+          );
+        }
+
+        if (vendorPaymentsRow) {
+          const { active, deleted } = hydrateVendorPaymentsFromRow(vendorPaymentsRow, company.id);
+          setActiveVendorPayments(active);
+          setDeletedVendorPayments(deleted);
+        } else {
+          initTasks.push(
+            loadVendorPaymentsFromDB(company.id).then(({ active, deleted }) => {
+              setActiveVendorPayments(active);
+              setDeletedVendorPayments(deleted);
+            })
+          );
+        }
+
+        if (informalInvoicesRow) {
+          const { active, deleted } = hydrateInformalInvoicesFromRow(informalInvoicesRow, company.id);
+          setActiveInformalInvoices(active);
+          setDeletedInformalInvoices(deleted);
+        } else {
+          initTasks.push(
+            loadInformalInvoicesFromDB(company.id).then(({ active, deleted }) => {
+              setActiveInformalInvoices(active);
+              setDeletedInformalInvoices(deleted);
+            })
+          );
+        }
+
+        if (informalBillsRow) {
+          const { active, deleted } = hydrateInformalPurchaseBillsFromRow(informalBillsRow, company.id);
+          setActiveInformalBills(active);
+          setDeletedInformalBills(deleted);
+        } else {
+          initTasks.push(
+            loadInformalPurchaseBillsFromDB(company.id).then(({ active, deleted }) => {
+              setActiveInformalBills(active);
+              setDeletedInformalBills(deleted);
+            })
+          );
+        }
+
+        if (infCustPayRow) {
+          const { active, deleted } = hydrateInformalCustomerPaymentsFromRow(infCustPayRow, company.id);
+          setActiveInformalCustomerPayments(active);
+          setDeletedInformalCustomerPayments(deleted);
+        } else {
+          initTasks.push(
+            loadInformalCustomerPaymentsFromDB(company.id).then(({ active, deleted }) => {
+              setActiveInformalCustomerPayments(active);
+              setDeletedInformalCustomerPayments(deleted);
+            })
+          );
+        }
+
+        if (infVendPayRow) {
+          const { active, deleted } = hydrateInformalVendorPaymentsFromRow(infVendPayRow, company.id);
+          setActiveInformalVendorPayments(active);
+          setDeletedInformalVendorPayments(deleted);
+        } else {
+          initTasks.push(
+            loadInformalVendorPaymentsFromDB(company.id).then(({ active, deleted }) => {
+              setActiveInformalVendorPayments(active);
+              setDeletedInformalVendorPayments(deleted);
             })
           );
         }
@@ -721,13 +952,70 @@ export function App() {
     }
   };
 
+  // Reconcile active purchase bill Paid/Pending statuses against Vendor Ledger FIFO nearest-due payments
+  const reconcileAndPersistPurchaseBillStatuses = async (
+    nextVendors: Vendor[],
+    nextActiveBills: PurchaseBill[],
+    nextDeletedBills: PurchaseBill[],
+    nextVendorPayments: VendorPayment[]
+  ) => {
+    if (!company) return nextActiveBills;
+    const statusUpdates = computePurchaseBillStatusUpdates(
+      nextVendors,
+      nextActiveBills,
+      nextVendorPayments
+    );
+    if (statusUpdates.length === 0) return nextActiveBills;
+
+    const statusById = new Map(statusUpdates.map((u) => [u.id, u.nextStatus]));
+    const updatedActiveBills = nextActiveBills.map((bill) => {
+      const nextStatus = statusById.get(bill.id);
+      return nextStatus ? { ...bill, payment_status: nextStatus } : bill;
+    });
+
+    setActivePurchaseBills(updatedActiveBills);
+    try {
+      await savePurchaseBillsToDB([...updatedActiveBills, ...nextDeletedBills], company.id);
+    } catch (err: any) {
+      console.warn('Could not persist auto-reconciled purchase bill statuses:', err.message);
+    }
+    return updatedActiveBills;
+  };
+
   // Purchase Bill handlers
   const handleSavePurchaseBill = async (bill: PurchaseBill) => {
     if (!company) return;
     try {
-      const { active, deleted } = await upsertPurchaseBill(bill, company.id);
+      const matchedVendor =
+        activeVendors.find((v) => bill.vendorId && v.id === bill.vendorId) ||
+        activeVendors.find(
+          (v) =>
+            bill.seller_gstin &&
+            (v.gstin || '').trim().toUpperCase() === bill.seller_gstin.trim().toUpperCase()
+        );
+      const resolvedDueTerm = bill.due_term || matchedVendor?.dueTerm || '1m';
+      const resolvedDueDate =
+        bill.due_date ||
+        calculateDueDateFromTerm(
+          bill.date_of_purchase,
+          resolvedDueTerm,
+          matchedVendor?.dueTermDays
+        );
+      const billToSave: PurchaseBill = {
+        ...bill,
+        vendorId: bill.vendorId || matchedVendor?.id,
+        due_date: resolvedDueDate || undefined,
+        due_term: resolvedDueTerm || undefined,
+      };
+      const { active, deleted } = await upsertPurchaseBill(billToSave, company.id);
       setActivePurchaseBills(active);
       setDeletedPurchaseBills(deleted);
+      await reconcileAndPersistPurchaseBillStatuses(
+        activeVendors,
+        active,
+        deleted,
+        activeVendorPayments
+      );
     } catch (err: any) {
       alert(`Error saving purchase bill: ${err.message}`);
       throw err;
@@ -750,6 +1038,12 @@ export function App() {
       );
       setActivePurchaseBills(active);
       setDeletedPurchaseBills(deleted);
+      await reconcileAndPersistPurchaseBillStatuses(
+        activeVendors,
+        active,
+        deleted,
+        activeVendorPayments
+      );
       alert('Purchase bill moved to Deleted Items. Admin can restore or permanently erase it.');
     } catch (err: any) {
       alert(`Error deleting purchase bill: ${err.message}`);
@@ -762,6 +1056,12 @@ export function App() {
       const { active, deleted } = await restorePurchaseBill(id, company.id);
       setActivePurchaseBills(active);
       setDeletedPurchaseBills(deleted);
+      await reconcileAndPersistPurchaseBillStatuses(
+        activeVendors,
+        active,
+        deleted,
+        activeVendorPayments
+      );
       alert('Purchase bill restored to active dashboard!');
     } catch (err: any) {
       alert(`Error restoring purchase bill: ${err.message}`);
@@ -801,9 +1101,473 @@ export function App() {
       );
       setActivePurchaseBills(active);
       setDeletedPurchaseBills(deleted);
+
+      // Keep Purchase Ledger synchronized when a bill is marked Paid directly from Billing Dashboard
+      if (paymentStatus === 'Paid') {
+        const { billAllocationsById } = computeAllVendorLedgers(
+          activeVendors,
+          active,
+          activeVendorPayments
+        );
+        const alloc = billAllocationsById.get(id);
+        const targetBill = active.find((b) => b.id === id);
+        if (targetBill && alloc && alloc.remainingDue > 0.01) {
+          const { active: nextPays, deleted: nextDelPays } = await upsertVendorPayment(
+            {
+              id: `new-${Date.now()}`,
+              companyId: company.id,
+              vendorId: targetBill.vendorId,
+              vendorName: targetBill.seller_name || 'Unknown Vendor',
+              vendorGstin: targetBill.seller_gstin,
+              amount: alloc.remainingDue,
+              paymentDate: paymentDate || new Date().toISOString().split('T')[0],
+              paymentMode: paymentMode || 'Net Banking',
+              notes: notes || `Paid Bill #${targetBill.invoice_number || targetBill.id}`,
+              proofIds: [],
+            },
+            company.id
+          );
+          setActiveVendorPayments(nextPays);
+          setDeletedVendorPayments(nextDelPays);
+          await reconcileAndPersistPurchaseBillStatuses(activeVendors, active, deleted, nextPays);
+        }
+      }
     } catch (err: any) {
       alert(`Error recording payment: ${err.message}`);
       throw err;
+    }
+  };
+
+  // Vendor Ledger Payment Handlers
+  const handleSaveVendorPayment = async (payment: VendorPayment) => {
+    if (!company) return;
+    try {
+      const { active, deleted } = await upsertVendorPayment(payment, company.id);
+      setActiveVendorPayments(active);
+      setDeletedVendorPayments(deleted);
+      await reconcileAndPersistPurchaseBillStatuses(
+        activeVendors,
+        activePurchaseBills,
+        deletedPurchaseBills,
+        active
+      );
+    } catch (err: any) {
+      alert(`Error saving vendor payment: ${err.message}`);
+      throw err;
+    }
+  };
+
+  const handleDeleteVendorPayment = async (id: string) => {
+    if (!confirm('Are you sure you want to delete this vendor payment? Bill dues and statuses will be recalculated.'))
+      return;
+    if (!company) return;
+    try {
+      const { active, deleted } = await softDeleteVendorPayment(
+        id,
+        company.id,
+        currentUser?.name || currentUser?.username || 'User'
+      );
+      setActiveVendorPayments(active);
+      setDeletedVendorPayments(deleted);
+      await reconcileAndPersistPurchaseBillStatuses(
+        activeVendors,
+        activePurchaseBills,
+        deletedPurchaseBills,
+        active
+      );
+      alert('Vendor payment moved to Recycle Bin and vendor balances recalculated.');
+    } catch (err: any) {
+      alert(`Error deleting vendor payment: ${err.message}`);
+    }
+  };
+
+  const handleRestoreVendorPayment = async (id: string) => {
+    if (!company) return;
+    try {
+      const { active, deleted } = await restoreVendorPayment(id, company.id);
+      setActiveVendorPayments(active);
+      setDeletedVendorPayments(deleted);
+      await reconcileAndPersistPurchaseBillStatuses(
+        activeVendors,
+        activePurchaseBills,
+        deletedPurchaseBills,
+        active
+      );
+      alert('Vendor payment restored and vendor balances recalculated!');
+    } catch (err: any) {
+      alert(`Error restoring vendor payment: ${err.message}`);
+    }
+  };
+
+  const handlePermanentDeleteVendorPayment = async (id: string) => {
+    if (!confirm('PERMANENT DELETION WARNING: Permanently erase this vendor payment record? This cannot be undone.'))
+      return;
+    if (!company) return;
+    try {
+      const { active, deleted } = await permanentDeleteVendorPayment(id, company.id);
+      setActiveVendorPayments(active);
+      setDeletedVendorPayments(deleted);
+      await reconcileAndPersistPurchaseBillStatuses(
+        activeVendors,
+        activePurchaseBills,
+        deletedPurchaseBills,
+        active
+      );
+      alert('Vendor payment permanently erased.');
+    } catch (err: any) {
+      alert(`Error permanently deleting vendor payment: ${err.message}`);
+    }
+  };
+
+  // =========================================================================
+  // INFORMAL SELL & INFORMAL PURCHASE HANDLERS (COMPLETELY ISOLATED)
+  // =========================================================================
+
+  const reconcileAndPersistInformalInvoiceStatuses = async (
+    nextCustomers: Customer[],
+    nextActiveInvoices: InformalInvoice[],
+    nextDeletedInvoices: InformalInvoice[],
+    nextPayments: CustomerPayment[]
+  ) => {
+    if (!company) return nextActiveInvoices;
+    const statusUpdates = computeInformalInvoiceStatusUpdates(
+      nextCustomers,
+      nextActiveInvoices,
+      nextPayments
+    );
+    if (statusUpdates.length === 0) return nextActiveInvoices;
+
+    const statusById = new Map(statusUpdates.map((u) => [u.id, u.nextStatus]));
+    const updatedActive = nextActiveInvoices.map((inv) => {
+      const nextStatus = statusById.get(inv.id);
+      return nextStatus ? { ...inv, status: nextStatus } : inv;
+    });
+    setActiveInformalInvoices(updatedActive);
+    try {
+      await saveInformalInvoicesToDB([...updatedActive, ...nextDeletedInvoices], company.id);
+    } catch (err: any) {
+      console.warn('Could not persist informal invoice status reconciliation:', err.message);
+    }
+    return updatedActive;
+  };
+
+  const handleSaveInformalInvoice = async (invoice: InformalInvoice) => {
+    if (!company) return;
+    try {
+      const { active, deleted } = await upsertInformalInvoice(invoice, company.id);
+      setActiveInformalInvoices(active);
+      setDeletedInformalInvoices(deleted);
+      await reconcileAndPersistInformalInvoiceStatuses(
+        activeCustomers,
+        active,
+        deleted,
+        activeInformalCustomerPayments
+      );
+      setEditingInformalInvoice(null);
+      setCurrentTab('informal-invoicing-dashboard');
+    } catch (err: any) {
+      alert(`Error saving informal invoice: ${err.message}`);
+      throw err;
+    }
+  };
+
+  const handleDeleteInformalInvoice = async (id: string) => {
+    if (!confirm('Are you sure you want to delete this informal invoice?')) return;
+    if (!company) return;
+    try {
+      const { active, deleted } = await softDeleteInformalInvoice(
+        id,
+        company.id,
+        currentUser?.name || currentUser?.username || 'User'
+      );
+      setActiveInformalInvoices(active);
+      setDeletedInformalInvoices(deleted);
+      await reconcileAndPersistInformalInvoiceStatuses(
+        activeCustomers,
+        active,
+        deleted,
+        activeInformalCustomerPayments
+      );
+    } catch (err: any) {
+      alert(`Error deleting informal invoice: ${err.message}`);
+    }
+  };
+
+  const handleRestoreInformalInvoice = async (id: string) => {
+    if (!company) return;
+    try {
+      const { active, deleted } = await restoreInformalInvoice(id, company.id);
+      setActiveInformalInvoices(active);
+      setDeletedInformalInvoices(deleted);
+      await reconcileAndPersistInformalInvoiceStatuses(
+        activeCustomers,
+        active,
+        deleted,
+        activeInformalCustomerPayments
+      );
+    } catch (err: any) {
+      alert(`Error restoring informal invoice: ${err.message}`);
+    }
+  };
+
+  const handlePermanentDeleteInformalInvoice = async (id: string) => {
+    if (!confirm('PERMANENT DELETION WARNING: Erase this informal invoice permanently?')) return;
+    if (!company) return;
+    try {
+      const { active, deleted } = await permanentDeleteInformalInvoice(id, company.id);
+      setActiveInformalInvoices(active);
+      setDeletedInformalInvoices(deleted);
+    } catch (err: any) {
+      alert(`Error permanently deleting informal invoice: ${err.message}`);
+    }
+  };
+
+  const handleSaveInformalCustomerPayment = async (payment: CustomerPayment) => {
+    if (!company) return;
+    try {
+      const { active, deleted } = await upsertInformalCustomerPayment(payment, company.id);
+      setActiveInformalCustomerPayments(active);
+      setDeletedInformalCustomerPayments(deleted);
+      await reconcileAndPersistInformalInvoiceStatuses(
+        activeCustomers,
+        activeInformalInvoices,
+        deletedInformalInvoices,
+        active
+      );
+    } catch (err: any) {
+      alert(`Error saving informal sell payment: ${err.message}`);
+      throw err;
+    }
+  };
+
+  const handleDeleteInformalCustomerPayment = async (id: string) => {
+    if (!confirm('Delete this informal sell payment? Customer dues will be recalculated.')) return;
+    if (!company) return;
+    try {
+      const { active, deleted } = await softDeleteInformalCustomerPayment(
+        id,
+        company.id,
+        currentUser?.name || currentUser?.username || 'User'
+      );
+      setActiveInformalCustomerPayments(active);
+      setDeletedInformalCustomerPayments(deleted);
+      await reconcileAndPersistInformalInvoiceStatuses(
+        activeCustomers,
+        activeInformalInvoices,
+        deletedInformalInvoices,
+        active
+      );
+    } catch (err: any) {
+      alert(`Error deleting informal payment: ${err.message}`);
+    }
+  };
+
+  const handleRestoreInformalCustomerPayment = async (id: string) => {
+    if (!company) return;
+    try {
+      const { active, deleted } = await restoreInformalCustomerPayment(id, company.id);
+      setActiveInformalCustomerPayments(active);
+      setDeletedInformalCustomerPayments(deleted);
+      await reconcileAndPersistInformalInvoiceStatuses(
+        activeCustomers,
+        activeInformalInvoices,
+        deletedInformalInvoices,
+        active
+      );
+    } catch (err: any) {
+      alert(`Error restoring informal payment: ${err.message}`);
+    }
+  };
+
+  const handlePermanentDeleteInformalCustomerPayment = async (id: string) => {
+    if (!confirm('PERMANENT DELETION WARNING: Erase this informal payment permanently?')) return;
+    if (!company) return;
+    try {
+      const { active, deleted } = await permanentDeleteInformalCustomerPayment(id, company.id);
+      setActiveInformalCustomerPayments(active);
+      setDeletedInformalCustomerPayments(deleted);
+      await reconcileAndPersistInformalInvoiceStatuses(
+        activeCustomers,
+        activeInformalInvoices,
+        deletedInformalInvoices,
+        active
+      );
+    } catch (err: any) {
+      alert(`Error permanently deleting informal payment: ${err.message}`);
+    }
+  };
+
+  const reconcileAndPersistInformalBillStatuses = async (
+    nextVendors: Vendor[],
+    nextActiveBills: InformalPurchaseBill[],
+    nextDeletedBills: InformalPurchaseBill[],
+    nextPayments: VendorPayment[]
+  ) => {
+    if (!company) return nextActiveBills;
+    const statusUpdates = computeInformalBillStatusUpdates(
+      nextVendors,
+      nextActiveBills,
+      nextPayments
+    );
+    if (statusUpdates.length === 0) return nextActiveBills;
+
+    const statusById = new Map(statusUpdates.map((u) => [u.id, u.nextStatus]));
+    const updatedActive = nextActiveBills.map((bill) => {
+      const nextStatus = statusById.get(bill.id);
+      return nextStatus ? { ...bill, paymentStatus: nextStatus } : bill;
+    });
+    setActiveInformalBills(updatedActive);
+    try {
+      await saveInformalPurchaseBillsToDB([...updatedActive, ...nextDeletedBills], company.id);
+    } catch (err: any) {
+      console.warn('Could not persist informal bill status reconciliation:', err.message);
+    }
+    return updatedActive;
+  };
+
+  const handleSaveInformalBill = async (bill: InformalPurchaseBill) => {
+    if (!company) return;
+    try {
+      const { active, deleted } = await upsertInformalPurchaseBill(bill, company.id);
+      setActiveInformalBills(active);
+      setDeletedInformalBills(deleted);
+      await reconcileAndPersistInformalBillStatuses(
+        activeVendors,
+        active,
+        deleted,
+        activeInformalVendorPayments
+      );
+      setEditingInformalBill(null);
+      setCurrentTab('informal-purchase-bills-dashboard');
+    } catch (err: any) {
+      alert(`Error saving informal purchase bill: ${err.message}`);
+      throw err;
+    }
+  };
+
+  const handleDeleteInformalBill = async (id: string) => {
+    if (!confirm('Are you sure you want to delete this informal purchase bill?')) return;
+    if (!company) return;
+    try {
+      const { active, deleted } = await softDeleteInformalPurchaseBill(
+        id,
+        company.id,
+        currentUser?.name || currentUser?.username || 'User'
+      );
+      setActiveInformalBills(active);
+      setDeletedInformalBills(deleted);
+      await reconcileAndPersistInformalBillStatuses(
+        activeVendors,
+        active,
+        deleted,
+        activeInformalVendorPayments
+      );
+    } catch (err: any) {
+      alert(`Error deleting informal bill: ${err.message}`);
+    }
+  };
+
+  const handleRestoreInformalBill = async (id: string) => {
+    if (!company) return;
+    try {
+      const { active, deleted } = await restoreInformalPurchaseBill(id, company.id);
+      setActiveInformalBills(active);
+      setDeletedInformalBills(deleted);
+      await reconcileAndPersistInformalBillStatuses(
+        activeVendors,
+        active,
+        deleted,
+        activeInformalVendorPayments
+      );
+    } catch (err: any) {
+      alert(`Error restoring informal bill: ${err.message}`);
+    }
+  };
+
+  const handlePermanentDeleteInformalBill = async (id: string) => {
+    if (!confirm('PERMANENT DELETION WARNING: Erase this informal bill permanently?')) return;
+    if (!company) return;
+    try {
+      const { active, deleted } = await permanentDeleteInformalPurchaseBill(id, company.id);
+      setActiveInformalBills(active);
+      setDeletedInformalBills(deleted);
+    } catch (err: any) {
+      alert(`Error permanently deleting informal bill: ${err.message}`);
+    }
+  };
+
+  const handleSaveInformalVendorPayment = async (payment: VendorPayment) => {
+    if (!company) return;
+    try {
+      const { active, deleted } = await upsertInformalVendorPayment(payment, company.id);
+      setActiveInformalVendorPayments(active);
+      setDeletedInformalVendorPayments(deleted);
+      await reconcileAndPersistInformalBillStatuses(
+        activeVendors,
+        activeInformalBills,
+        deletedInformalBills,
+        active
+      );
+    } catch (err: any) {
+      alert(`Error saving informal vendor payment: ${err.message}`);
+      throw err;
+    }
+  };
+
+  const handleDeleteInformalVendorPayment = async (id: string) => {
+    if (!confirm('Delete this informal vendor payment? Vendor dues will be recalculated.')) return;
+    if (!company) return;
+    try {
+      const { active, deleted } = await softDeleteInformalVendorPayment(
+        id,
+        company.id,
+        currentUser?.name || currentUser?.username || 'User'
+      );
+      setActiveInformalVendorPayments(active);
+      setDeletedInformalVendorPayments(deleted);
+      await reconcileAndPersistInformalBillStatuses(
+        activeVendors,
+        activeInformalBills,
+        deletedInformalBills,
+        active
+      );
+    } catch (err: any) {
+      alert(`Error deleting informal vendor payment: ${err.message}`);
+    }
+  };
+
+  const handleRestoreInformalVendorPayment = async (id: string) => {
+    if (!company) return;
+    try {
+      const { active, deleted } = await restoreInformalVendorPayment(id, company.id);
+      setActiveInformalVendorPayments(active);
+      setDeletedInformalVendorPayments(deleted);
+      await reconcileAndPersistInformalBillStatuses(
+        activeVendors,
+        activeInformalBills,
+        deletedInformalBills,
+        active
+      );
+    } catch (err: any) {
+      alert(`Error restoring informal vendor payment: ${err.message}`);
+    }
+  };
+
+  const handlePermanentDeleteInformalVendorPayment = async (id: string) => {
+    if (!confirm('PERMANENT DELETION WARNING: Erase this informal vendor payment permanently?')) return;
+    if (!company) return;
+    try {
+      const { active, deleted } = await permanentDeleteInformalVendorPayment(id, company.id);
+      setActiveInformalVendorPayments(active);
+      setDeletedInformalVendorPayments(deleted);
+      await reconcileAndPersistInformalBillStatuses(
+        activeVendors,
+        activeInformalBills,
+        deletedInformalBills,
+        active
+      );
+    } catch (err: any) {
+      alert(`Error permanently deleting informal vendor payment: ${err.message}`);
     }
   };
 
@@ -917,6 +1681,17 @@ export function App() {
 
     const totalInvoiceAmount = subtotal + taxCgst + taxSgst + taxIgst;
 
+    const matchedCustomer = activeCustomers.find(
+      (c) =>
+        (invoice.customerId && c.id === invoice.customerId) ||
+        c.companyName.trim().toLowerCase() === invoice.customerName.trim().toLowerCase()
+    );
+    const resolvedDueTerm =
+      invoice.dueTerm || matchedCustomer?.dueTerm || BACKFILL_EXISTING_ENTITY_DUE_TERM;
+    const resolvedDueDate =
+      invoice.dueDate ||
+      calculateDueDateFromTerm(invoice.date, resolvedDueTerm, matchedCustomer?.dueTermDays);
+
     const dbFields = {
       company_id: company.id,
       invoice_number: invoice.invoiceNumber,
@@ -939,8 +1714,8 @@ export function App() {
       terms_of_delivery: invoice.termsOfDelivery || null,
       billing_address: {
         ...(company.addresses?.[0] || {}),
-        ...(invoice.dueDate ? { _dueDate: invoice.dueDate } : {}),
-        ...(invoice.dueTerm ? { _dueTerm: invoice.dueTerm } : {}),
+        ...(resolvedDueDate ? { _dueDate: resolvedDueDate } : {}),
+        ...(resolvedDueTerm ? { _dueTerm: resolvedDueTerm } : {}),
       },
       shipping_address: invoice.shipToAddress || {},
       items: invoice.items,
@@ -956,6 +1731,8 @@ export function App() {
         if (error) throw error;
         const updatedInv: Invoice = {
           ...invoice,
+          dueDate: resolvedDueDate || undefined,
+          dueTerm: resolvedDueTerm || undefined,
           amount: totalInvoiceAmount,
           taxCgst,
           taxSgst,
@@ -974,6 +1751,8 @@ export function App() {
         const savedInv: Invoice = {
           ...invoice,
           id: data?.id || invoice.id,
+          dueDate: resolvedDueDate || undefined,
+          dueTerm: resolvedDueTerm || undefined,
           amount: totalInvoiceAmount,
           taxCgst,
           taxSgst,
@@ -1307,6 +2086,8 @@ export function App() {
             if (tab !== 'add-vendor') setEditingVendor(null);
             if (tab !== 'new-invoice') setEditingInvoice(null);
             if (tab !== 'new-purchase-bill') setEditingPurchaseBill(null);
+            if (tab !== 'new-informal-invoice') setEditingInformalInvoice(null);
+            if (tab !== 'new-informal-purchase-bill') setEditingInformalBill(null);
             setCurrentTab(tab);
             setShowMobileSidebar(false);
           }}
@@ -1349,6 +2130,7 @@ export function App() {
                     deletedVendors={deletedVendors}
                     deletedPurchaseBills={deletedPurchaseBills}
                     deletedPayments={deletedCustomerPayments}
+                    deletedVendorPayments={deletedVendorPayments}
                     onRestoreInvoice={handleRestoreInvoice}
                     onPermanentDeleteInvoice={handlePermanentDeleteInvoice}
                     onRestoreCustomer={handleRestoreCustomer}
@@ -1361,6 +2143,8 @@ export function App() {
                     onPermanentDeletePurchaseBill={handlePermanentDeletePurchaseBill}
                     onRestorePayment={handleRestoreCustomerPayment}
                     onPermanentDeletePayment={handlePermanentDeleteCustomerPayment}
+                    onRestoreVendorPayment={handleRestoreVendorPayment}
+                    onPermanentDeleteVendorPayment={handlePermanentDeleteVendorPayment}
                   />
                 )}
 
@@ -1440,6 +2224,12 @@ export function App() {
                           address: addressStr,
                           state: primaryAddr.state || '',
                           gstin: primaryAddr.gstin || '',
+                          dueTerm:
+                            data.bank_details?._dueTerm || newCust.dueTerm || '1m',
+                          dueTermDays:
+                            data.bank_details?._dueTermDays
+                              ? Number(data.bank_details._dueTermDays)
+                              : newCust.dueTermDays,
                           addresses: data.addresses || [],
                           bankDetails: data.bank_details || {},
                           pocs: data.spoc_details || [],
@@ -1522,6 +2312,22 @@ export function App() {
                   />
                 )}
 
+                {/* 6.5 PURCHASE -> LEDGER & VENDOR PAYMENT TRACKING */}
+                {currentTab === 'purchase-ledger' && (
+                  <PurchaseLedger
+                    vendors={activeVendors}
+                    bills={activePurchaseBills}
+                    payments={activeVendorPayments}
+                    deletedPayments={deletedVendorPayments}
+                    currentUser={currentUser}
+                    companyId={company.id}
+                    onSavePayment={handleSaveVendorPayment}
+                    onDeletePayment={handleDeleteVendorPayment}
+                    onRestorePayment={handleRestoreVendorPayment}
+                    onPermanentDeletePayment={handlePermanentDeleteVendorPayment}
+                  />
+                )}
+
                 {/* 7. PURCHASE BILLS DASHBOARD */}
                 {(currentTab === 'purchase-bills-dashboard' || currentTab === 'purchase-billing') && (
                   <PurchaseBillsDashboard
@@ -1597,6 +2403,115 @@ export function App() {
                       }}
                       editingVendor={editingVendor}
                       currentUser={currentUser}
+                    />
+                  </Fragment>
+                )}
+
+                {/* 10. INFORMAL SELL -> LEDGER */}
+                {currentTab === 'informal-sell-ledger' && (
+                  <InformalSellLedger
+                    customers={activeCustomers}
+                    invoices={activeInformalInvoices}
+                    payments={activeInformalCustomerPayments}
+                    deletedPayments={deletedInformalCustomerPayments}
+                    currentUser={currentUser}
+                    companyId={company.id}
+                    onSavePayment={handleSaveInformalCustomerPayment}
+                    onDeletePayment={handleDeleteInformalCustomerPayment}
+                    onRestorePayment={handleRestoreInformalCustomerPayment}
+                    onPermanentDeletePayment={handlePermanentDeleteInformalCustomerPayment}
+                  />
+                )}
+
+                {/* 11. INFORMAL SELL -> INVOICING DASHBOARD */}
+                {currentTab === 'informal-invoicing-dashboard' && (
+                  <InformalSellDashboard
+                    invoices={activeInformalInvoices}
+                    deletedInvoices={deletedInformalInvoices}
+                    customers={activeCustomers}
+                    company={company}
+                    currentUser={currentUser}
+                    onAddClick={() => {
+                      setEditingInformalInvoice(null);
+                      setCurrentTab('new-informal-invoice');
+                    }}
+                    onEditInvoice={(inv) => {
+                      setEditingInformalInvoice(inv);
+                      setCurrentTab('new-informal-invoice');
+                    }}
+                    onDeleteInvoice={handleDeleteInformalInvoice}
+                    onRestoreInvoice={handleRestoreInformalInvoice}
+                    onPermanentDeleteInvoice={handlePermanentDeleteInformalInvoice}
+                  />
+                )}
+
+                {/* 12. INFORMAL SELL -> NEW / EDIT INVOICE */}
+                {currentTab === 'new-informal-invoice' && (
+                  <Fragment key={editingInformalInvoice?.id || 'new-informal-invoice'}>
+                    <InformalSellInvoiceForm
+                      customers={activeCustomers}
+                      products={activeProducts}
+                      company={company}
+                      editingInvoice={editingInformalInvoice}
+                      onSaveInvoice={handleSaveInformalInvoice}
+                      onCancel={() => {
+                        setEditingInformalInvoice(null);
+                        setCurrentTab('informal-invoicing-dashboard');
+                      }}
+                    />
+                  </Fragment>
+                )}
+
+                {/* 13. INFORMAL PURCHASE -> LEDGER */}
+                {currentTab === 'informal-purchase-ledger' && (
+                  <InformalPurchaseLedger
+                    vendors={activeVendors}
+                    bills={activeInformalBills}
+                    payments={activeInformalVendorPayments}
+                    deletedPayments={deletedInformalVendorPayments}
+                    currentUser={currentUser}
+                    companyId={company.id}
+                    onSavePayment={handleSaveInformalVendorPayment}
+                    onDeletePayment={handleDeleteInformalVendorPayment}
+                    onRestorePayment={handleRestoreInformalVendorPayment}
+                    onPermanentDeletePayment={handlePermanentDeleteInformalVendorPayment}
+                  />
+                )}
+
+                {/* 14. INFORMAL PURCHASE -> BILLS DASHBOARD */}
+                {currentTab === 'informal-purchase-bills-dashboard' && (
+                  <InformalPurchaseDashboard
+                    bills={activeInformalBills}
+                    deletedBills={deletedInformalBills}
+                    currentUser={currentUser}
+                    onAddClick={() => {
+                      setEditingInformalBill(null);
+                      setCurrentTab('new-informal-purchase-bill');
+                    }}
+                    onEditBill={(bill) => {
+                      setEditingInformalBill(bill);
+                      setCurrentTab('new-informal-purchase-bill');
+                    }}
+                    onDeleteBill={handleDeleteInformalBill}
+                    onRestoreBill={handleRestoreInformalBill}
+                    onPermanentDeleteBill={handlePermanentDeleteInformalBill}
+                  />
+                )}
+
+                {/* 15. INFORMAL PURCHASE -> NEW / EDIT BILL */}
+                {currentTab === 'new-informal-purchase-bill' && (
+                  <Fragment key={editingInformalBill?.id || 'new-informal-purchase-bill'}>
+                    <InformalPurchaseBillForm
+                      vendors={activeVendors}
+                      products={activeProducts}
+                      company={company}
+                      currentUser={currentUser}
+                      editingBill={editingInformalBill}
+                      onSaveBill={handleSaveInformalBill}
+                      onCancel={() => {
+                        setEditingInformalBill(null);
+                        setCurrentTab('informal-purchase-bills-dashboard');
+                      }}
                     />
                   </Fragment>
                 )}
