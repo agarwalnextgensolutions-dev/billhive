@@ -395,6 +395,9 @@ export function AdminPanel({
                           u.accesses?.expenseOthers?.view) && (
                           <span className="px-1.5 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded text-[9px] font-medium">Expenses</span>
                         )}
+                        {(u.accesses?.pnlDashboard?.view || u.accesses?.cashFlowDashboard?.view) && (
+                          <span className="px-1.5 py-0.5 bg-cyan-50 text-cyan-700 border border-cyan-200 rounded text-[9px] font-medium">PnL / Cash</span>
+                        )}
                         {u.accesses?.ewayBill?.view && (
                           <span className="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded text-[9px] font-medium">E-Way</span>
                         )}
@@ -547,6 +550,12 @@ export function AdminPanel({
                                 u.accesses?.expenseElectricity?.view ||
                                 u.accesses?.expenseOthers?.view) && (
                                 <span className="px-1.5 py-0.5 bg-orange-50 text-orange-700 border border-orange-200 rounded text-[10px] font-medium">Var. Expense</span>
+                              )}
+                              {u.accesses?.pnlDashboard?.view && (
+                                <span className="px-1.5 py-0.5 bg-cyan-50 text-cyan-700 border border-cyan-200 rounded text-[10px] font-medium">PnL</span>
+                              )}
+                              {u.accesses?.cashFlowDashboard?.view && (
+                                <span className="px-1.5 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[10px] font-medium">Cash Flow</span>
                               )}
                               {u.accesses?.ewayBill?.view && (
                                 <span className="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded text-[10px] font-medium">E-Way Bill</span>
@@ -1944,6 +1953,22 @@ export function AdminPanel({
                     {/* INFORMAL SELL & INFORMAL PURCHASE PERMISSIONS */}
                     {(
                       [
+                        {
+                          key: 'pnlDashboard',
+                          title: 'PnL Dashboard',
+                          updateLabel: 'Configure',
+                          exportLabel: 'Export CSV',
+                          iconClass: 'text-cyan-600',
+                          checkboxClass: 'text-cyan-600 focus:ring-cyan-500',
+                        },
+                        {
+                          key: 'cashFlowDashboard',
+                          title: 'Cash Flow Dashboard',
+                          updateLabel: 'Configure',
+                          exportLabel: 'Export CSV',
+                          iconClass: 'text-emerald-600',
+                          checkboxClass: 'text-emerald-600 focus:ring-emerald-500',
+                        },
                         {
                           key: 'informalSellLedger',
                           title: 'Informal Sell Ledger',

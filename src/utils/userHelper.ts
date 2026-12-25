@@ -132,6 +132,18 @@ export const createDefaultAccesses = (allowAll: boolean = false): UserAccesses =
     delete: allowAll,
     export: allowAll,
   },
+  pnlDashboard: {
+    view: allowAll,
+    update: allowAll,
+    delete: allowAll,
+    export: allowAll,
+  },
+  cashFlowDashboard: {
+    view: allowAll,
+    update: allowAll,
+    delete: allowAll,
+    export: allowAll,
+  },
 });
 
 export const DEFAULT_ADMIN_USER: AppUser = {

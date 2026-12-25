@@ -24,6 +24,8 @@ import {
   Zap,
   Wrench,
   Layers,
+  TrendingUp,
+  Activity,
 } from 'lucide-react';
 import { HiveIcon } from './HiveIcon';
 import {
@@ -128,6 +130,11 @@ export function Sidebar({
 
   const isAdmin = isUserAdmin(currentUser);
   const canAccessAdmin = isAdmin || canUserView(currentUser, 'userManagement');
+
+  // Top Finance Dashboards permissions
+  const showPnL = canUserView(currentUser, 'pnlDashboard');
+  const showCashFlow = canUserView(currentUser, 'cashFlowDashboard');
+  const showFinanceDashboards = showPnL || showCashFlow;
 
   // SELL module permissions
   const showLedger = canUserView(currentUser, 'ledger');
@@ -254,6 +261,46 @@ export function Sidebar({
               <ShieldCheck className="h-4 w-4 flex-shrink-0 text-amber-400" />
               {!isCollapsed && <span className="ml-3 truncate">Admin Panel</span>}
             </button>
+          </div>
+        )}
+
+        {/* 1.5 FINANCE DASHBOARDS (PnL & CASH FLOW) - TOP BELOW ADMIN PANEL */}
+        {showFinanceDashboards && (
+          <div className="pb-3 border-b border-slate-800 space-y-1">
+            {!isCollapsed && (
+              <div className="px-3 py-1 text-[10px] font-extrabold text-cyan-400 uppercase tracking-wider flex items-center gap-1.5 mb-1">
+                <TrendingUp className="w-3.5 h-3.5" />
+                <span>Financial Overview</span>
+              </div>
+            )}
+            {showPnL && (
+              <button
+                id="sidebar-tab-pnl-dashboard"
+                onClick={() => onTabChange('pnl-dashboard')}
+                className={`w-full flex items-center px-3 py-2 text-sm font-semibold rounded-lg transition-all cursor-pointer ${
+                  currentTab === 'pnl-dashboard'
+                    ? 'bg-cyan-600 text-white shadow-sm'
+                    : 'hover:bg-slate-800 text-slate-300 hover:text-white'
+                }`}
+              >
+                <TrendingUp className="h-4 w-4 flex-shrink-0 text-cyan-400" />
+                {!isCollapsed && <span className="ml-3 truncate">PnL</span>}
+              </button>
+            )}
+            {showCashFlow && (
+              <button
+                id="sidebar-tab-cash-flow-dashboard"
+                onClick={() => onTabChange('cash-flow-dashboard')}
+                className={`w-full flex items-center px-3 py-2 text-sm font-semibold rounded-lg transition-all cursor-pointer ${
+                  currentTab === 'cash-flow-dashboard'
+                    ? 'bg-emerald-600 text-white shadow-sm'
+                    : 'hover:bg-slate-800 text-slate-300 hover:text-white'
+                }`}
+              >
+                <Activity className="h-4 w-4 flex-shrink-0 text-emerald-400" />
+                {!isCollapsed && <span className="ml-3 truncate">Cash Flow</span>}
+              </button>
+            )}
           </div>
         )}
 

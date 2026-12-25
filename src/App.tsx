@@ -45,6 +45,8 @@ import { ExpenseSalaryMembers, ExpenseSalaryRecords } from './components/Expense
 import { ExpenseRentProperties, ExpenseRentRecords } from './components/ExpenseFixedRent';
 import { ExpenseVariableDashboard } from './components/ExpenseVariableDashboard';
 import { ExpenseVariableLedger } from './components/ExpenseVariableLedger';
+import { PnLDashboard } from './components/PnLDashboard';
+import { CashFlowDashboard } from './components/CashFlowDashboard';
 import { HiveIcon } from './components/HiveIcon';
 import { supabase } from './utils/supabaseClient';
 import { Menu, ShieldAlert } from 'lucide-react';
@@ -333,6 +335,10 @@ export function App() {
 
     if (currentTab === 'admin-panel' && !isAdmin && !canUserView(currentUser, 'userManagement')) {
       setCurrentTab('invoicing-dashboard');
+    } else if (currentTab === 'pnl-dashboard' && !canUserView(currentUser, 'pnlDashboard')) {
+      if (canUserView(currentUser, 'invoicing')) setCurrentTab('invoicing-dashboard');
+    } else if (currentTab === 'cash-flow-dashboard' && !canUserView(currentUser, 'cashFlowDashboard')) {
+      if (canUserView(currentUser, 'invoicing')) setCurrentTab('invoicing-dashboard');
     } else if (currentTab === 'sell-ledger' && !canUserView(currentUser, 'ledger')) {
       if (canUserView(currentUser, 'invoicing')) setCurrentTab('invoicing-dashboard');
       else if (canUserView(currentUser, 'customers')) setCurrentTab('current-customers');
@@ -2807,6 +2813,39 @@ export function App() {
                     onPermanentDeletePayment={handlePermanentDeleteCustomerPayment}
                     onRestoreVendorPayment={handleRestoreVendorPayment}
                     onPermanentDeleteVendorPayment={handlePermanentDeleteVendorPayment}
+                  />
+                )}
+
+                {/* 0.2 PnL & CASH FLOW DASHBOARDS */}
+                {currentTab === 'pnl-dashboard' && (
+                  <PnLDashboard
+                    invoices={activeInvoices}
+                    purchaseBills={activePurchaseBills}
+                    informalInvoices={activeInformalInvoices}
+                    informalBills={activeInformalBills}
+                    salaryRecords={activeSalaryRecords}
+                    rentRecords={activeRentRecords}
+                    variableEntries={activeVarEntries}
+                    currentUser={currentUser}
+                  />
+                )}
+
+                {currentTab === 'cash-flow-dashboard' && (
+                  <CashFlowDashboard
+                    customerPayments={activeCustomerPayments}
+                    informalCustomerPayments={activeInformalCustomerPayments}
+                    vendorPayments={activeVendorPayments}
+                    informalVendorPayments={activeInformalVendorPayments}
+                    variablePayments={activeVarPayments}
+                    salaryRecords={activeSalaryRecords}
+                    rentRecords={activeRentRecords}
+                    customers={activeCustomers}
+                    vendors={activeVendors}
+                    invoices={activeInvoices}
+                    purchaseBills={activePurchaseBills}
+                    informalInvoices={activeInformalInvoices}
+                    informalBills={activeInformalBills}
+                    currentUser={currentUser}
                   />
                 )}
 

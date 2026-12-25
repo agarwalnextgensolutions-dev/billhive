@@ -338,6 +338,9 @@ export type SidebarTab =
   | 'expense-electricity-dashboard'
   | 'expense-others-ledger'
   | 'expense-others-dashboard'
+  // Top Analytics Dashboards
+  | 'pnl-dashboard'
+  | 'cash-flow-dashboard'
   // Compliance & Settings
   | 'eway-bill'
   | 'company-details';
@@ -387,6 +390,9 @@ export interface UserAccesses {
   expenseTransportation: ModulePermissions;
   expenseElectricity: ModulePermissions;
   expenseOthers: ModulePermissions;
+  // Executive Finance Dashboards
+  pnlDashboard: ModulePermissions;
+  cashFlowDashboard: ModulePermissions;
 }
 
 export interface AppUser {
